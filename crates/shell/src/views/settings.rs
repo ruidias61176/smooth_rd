@@ -327,7 +327,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Take them with Smooth"), tr("Print Screen for all screens, Ctrl+4 for an area"), s.on, |c| c.shots.on ^= true);
             if s.on {
                 if st.shot_keys_taken {
-                    l.note(tr("Another program has these keys. Close it, and a few seconds later they work here."));
+                    l.note(tr("Another program has Ctrl+4. Close it, and a few seconds later it works here."));
                 }
                 l.section(tr("Files"));
                 l.field(tr("Name begins with"), tr("A number follows"), Field::Shots, "rd.");

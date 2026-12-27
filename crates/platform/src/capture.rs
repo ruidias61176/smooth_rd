@@ -4,7 +4,7 @@ use crate::image::{from_hbitmap, Pixels};
 use crate::util::{self, earn_foreground, monitors};
 use crate::Post;
 use smooth_core::shots::{hide, place, Area, Grip, Select};
-use std::sync::atomic::{AtomicU32, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::sync::Mutex;
 use std::time::Duration;
 use windows::core::*;
@@ -29,13 +29,20 @@ pub struct Options {
 }
 pub enum Event {
     Taken(Pixels),
-    /// Whether another program has one of the keys.
+    /// Whether another program has Ctrl+4.
     Busy(bool),
     /// Windows gave no picture.
     Failed,
 }
 
 static THREAD: AtomicU32 = AtomicU32::new(0);
+/// The thread that sees Print Screen before anybody else.
+static WATCH: AtomicU32 = AtomicU32::new(0);
+static CHOOSING: AtomicBool = AtomicBool::new(false);
+/// Is a part being chosen right now? The window for that takes the keyboard, but only for a moment.
+pub fn choosing() -> bool {
+    CHOOSING.load(SeqCst)
+}
 static OPTIONS: Mutex<Options> = Mutex::new(Options { pointer: false, magnify: false, hide: false, accent: 0, help: String::new() });
 const TAKE: u32 = WM_APP + 1;
 const SCREEN: usize = 1;
@@ -60,7 +67,9 @@ pub fn start(o: Options, post: Post<Event>) {
         let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
         THREAD.store(GetCurrentThreadId(), SeqCst);
         let _ = tx.send(());
+        watch();
         listen(&post);
+        let _ = PostThreadMessageW(WATCH.swap(0, SeqCst), WM_QUIT, WPARAM(0), LPARAM(0));
         THREAD.store(0, SeqCst);
     });
     let _ = rx.recv_timeout(Duration::from_secs(2));
@@ -87,6 +96,49 @@ fn tell(what: u32, w: usize) {
     }
 }
 
+/// Windows, OneDrive and others like to have Print Screen for themselves, and whoever asked first keeps it. A hook sees
+/// the key before all of them. It has its own thread, because every key waits for it, and a picture takes a moment.
+fn watch() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    util::thread("print screen", move || unsafe {
+        let mut m = MSG::default();
+        let _ = PeekMessageW(&mut m, None, 0, 0, PM_NOREMOVE);
+        WATCH.store(GetCurrentThreadId(), SeqCst);
+        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(print_screen), None, 0);
+        let _ = tx.send(());
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+        if let Ok(h) = hook {
+            let _ = UnhookWindowsHookEx(h);
+        }
+    });
+    let _ = rx.recv_timeout(Duration::from_secs(2));
+}
+unsafe extern "system" fn print_screen(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    /// It is down, and we have kept that to ourselves.
+    static KEPT: AtomicBool = AtomicBool::new(false);
+    unsafe {
+        if code == HC_ACTION as i32 && (*(l.0 as *const KBDLLHOOKSTRUCT)).vkCode == VK_SNAPSHOT.0 as u32 {
+            let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+            // With Alt or Win it means something else, which stays with Windows.
+            let alone = ![VK_MENU, VK_LWIN, VK_RWIN, VK_CONTROL, VK_SHIFT].iter().any(|k| GetAsyncKeyState(k.0 as i32) < 0);
+            let was = KEPT.load(SeqCst);
+            if down && (alone || was) {
+                KEPT.store(true, SeqCst);
+                // Holding it down is still one picture.
+                if !was {
+                    tell(WM_HOTKEY, SCREEN);
+                }
+                return LRESULT(1);
+            }
+            if !down && was {
+                KEPT.store(false, SeqCst);
+                return LRESULT(1);
+            }
+        }
+        CallNextHookEx(None, code, w, l)
+    }
+}
+
 unsafe fn listen(post: &Post<Event>) {
     unsafe {
         let mut held = [false; 2];
@@ -94,9 +146,11 @@ unsafe fn listen(post: &Post<Event>) {
             for (have, (id, mods, key)) in held.iter_mut().zip(KEYS) {
                 *have = *have || RegisterHotKey(None, id as i32, mods | MOD_NOREPEAT, key.0 as u32).is_ok();
             }
-            held.iter().all(|h| *h)
+            // Print Screen comes from the hook as well. This is for windows that run as administrator, whose keys a hook does
+            // not see, and it is no reason to keep asking.
+            held[1]
         };
-        // Both belong to us, or we ask again until they do.
+        // It belongs to us, or we ask again until it does.
         let mut timer = 0;
         let mut have = ask();
         if !have {
@@ -295,6 +349,7 @@ pub fn choose(shot: Pixels, origin: (i32, i32), o: Options) -> Option<Pixels> {
         let hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, CLASS, w!("Smooth"), WS_POPUP, origin.0, origin.1, w, h, None, None, Some(module.into()), None).ok()?;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, &mut *c as *mut Chooser as isize);
         let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), origin.0, origin.1, w, h, SWP_SHOWWINDOW);
+        CHOOSING.store(true, SeqCst);
         earn_foreground();
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(hwnd));
@@ -317,6 +372,7 @@ pub fn choose(shot: Pixels, origin: (i32, i32), o: Options) -> Option<Pixels> {
         if !before.is_invalid() {
             let _ = SetForegroundWindow(before);
         }
+        CHOOSING.store(false, SeqCst);
         let a = c.select.area.filter(|_| c.done == Some(true))?;
         let all = c.bright.pixels();
         let row = |y: i32| (y as usize * w as usize + a.x0 as usize) * 4;

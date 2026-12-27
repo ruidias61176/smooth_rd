@@ -677,6 +677,10 @@ impl App {
                     self.tray_foreground(false);
                     return;
                 }
+                // Choosing the part of a screenshot is over in a moment, and the panel may be what it is about.
+                if !on && os::capture::choosing() {
+                    return;
+                }
                 // Clicking anywhere else closes what is open.
                 if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
                     self.close(false);
