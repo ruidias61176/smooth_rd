@@ -1,6 +1,7 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use smooth_core::agents::Agent;
 use smooth_core::color::Color;
+use smooth_core::config::Format;
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
@@ -35,6 +36,10 @@ pub enum Msg {
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
     Copied(Copied),
+    /// A screenshot was saved, or what went wrong.
+    Shot(Result<Saved, String>),
+    ShotFolder(String),
+    Captured(os::capture::Event),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -159,6 +164,61 @@ pub fn clips(link: &Link) -> Sender<()> {
     });
     tx
 }
+/// A screenshot that is on the disk and on the clipboard.
+pub struct Saved {
+    pub path: String,
+    pub picture: Picture,
+    pub small: Pixels,
+}
+/// Save a screenshot under the next free number and copy it.
+pub fn save_shot(link: &Link, cfg: &smooth_core::config::Shots, p: Pixels) {
+    let (link, cfg) = (link.clone(), cfg.clone());
+    thread("save", move || {
+        // One after the other, or two would get the same number.
+        static TURN: Mutex<()> = Mutex::new(());
+        let turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let desktop = os::apps::desktop();
+        let own = Some(PathBuf::from(&cfg.folder)).filter(|f| !f.as_os_str().is_empty());
+        // Rather in the wrong place than lost.
+        let mut wrong = String::new();
+        let path = own.iter().chain(&desktop).find_map(|dir| write_shot(dir, &cfg, &p).inspect_err(|e| wrong = e.clone()).ok());
+        drop(turn);
+        let Some(path) = path else { return link.send(Msg::Shot(Err(wrong))) };
+        // Said to come from us, so that the list does not take a copy of its own.
+        let clip = std::fs::read(&path).ok().filter(|_| cfg.format == Format::Png).map_or_else(|| os::clipboard::Clip::Image(p.clone()), os::clipboard::Clip::Png);
+        os::clipboard::write(link.host, &clip);
+        let k = (BIG as f32 / p.w.max(p.h) as f32).min(1.0);
+        link.send(Msg::Shot(Ok(Saved {
+            picture: Picture { w: p.w, h: p.h, bytes: path.metadata().map_or(0, |m| m.len()), shot: true },
+            small: p.shrink((p.w as f32 * k) as u32, (p.h as f32 * k) as u32),
+            path: path.to_string_lossy().into_owned(),
+        })));
+    });
+}
+fn write_shot(dir: &std::path::Path, cfg: &smooth_core::config::Shots, p: &Pixels) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let names: Vec<String> = std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let name = smooth_core::shots::next_name(&cfg.prefix, names.iter().map(String::as_str));
+    let path = dir.join(format!("{name}.{}", if cfg.format == Format::Png { "png" } else { "jpg" }));
+    // The name is free, but whoever else saves there may be as fast as we are.
+    std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| e.to_string())?;
+    let save = if cfg.format == Format::Png { os::image::save_png } else { os::image::save_jpg };
+    save(&path, p).map_err(|e| {
+        let _ = std::fs::remove_file(&path);
+        e.message()
+    })?;
+    Ok(path)
+}
+/// Let the user choose where screenshots go.
+pub fn choose_folder(link: &Link) {
+    let link = link.clone();
+    thread("folder", move || {
+        if let Some(p) = crate::pick::folder() {
+            link.send(Msg::ShotFolder(p));
+        }
+    });
+}
+
 /// The longer side of a picture that is looked at closely.
 pub const BIG: u32 = 720;
 /// Save a picture that was copied. It gets a name that says something wherever it is dragged to, in a
@@ -479,4 +539,35 @@ pub fn choose_icon(link: &Link, id: String) {
             link.send(Msg::ChosenIcon(id, p));
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_core::config::Shots;
+    #[test]
+    fn screenshots_never_replace_a_file() {
+        thread_with_com(|| {
+            let dir = std::env::temp_dir().join(format!("smooth-shots-{}", std::process::id()));
+            let p = Pixels { w: 2, h: 2, bgra: [10, 20, 30, 255].repeat(4) };
+            let png = Shots::default();
+            let jpg = Shots { format: Format::Jpg, ..Shots::default() };
+            let name = |c: &Shots| write_shot(&dir, c, &p).unwrap().file_name().unwrap().to_string_lossy().into_owned();
+            assert_eq!([name(&png), name(&png), name(&jpg), name(&png)], ["rd.1.png", "rd.2.png", "rd.3.jpg", "rd.4.png"]);
+            let back = os::image::load(&dir.join("rd.2.png").to_string_lossy(), 0).unwrap();
+            assert!(back == p);
+            assert!(dir.join("rd.3.jpg").metadata().unwrap().len() > 100);
+            assert!(write_shot(&dir.join("rd.1.png"), &png, &p).is_err(), "a file is no folder");
+            std::fs::remove_dir_all(dir).unwrap();
+        });
+    }
+    /// Pictures are written by COM objects.
+    fn thread_with_com(f: impl FnOnce() + Send + 'static) {
+        let (tx, rx) = channel();
+        thread("test", move || {
+            f();
+            tx.send(()).unwrap();
+        });
+        rx.recv().expect("it failed");
+    }
 }

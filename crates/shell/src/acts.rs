@@ -344,6 +344,18 @@ impl App {
                     util::open(&u);
                 });
             }
+            Act::Capture(part) => {
+                self.expect();
+                self.close(false);
+                smooth_platform::capture::take(part);
+            }
+            Act::ShotFolder => {
+                if self.st.cfg.shots.folder.is_empty() {
+                    jobs::choose_folder(&self.link);
+                } else {
+                    self.set(|c| c.shots.folder.clear());
+                }
+            }
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
@@ -583,7 +595,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Shots => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -593,6 +605,7 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Shots => self.set(|c| c.shots.prefix = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

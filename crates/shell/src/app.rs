@@ -917,6 +917,16 @@ impl App {
                 self.dirty |= topic::STATS;
             }
             Msg::Copied(c) => self.copied(c),
+            Msg::Captured(e) => match e {
+                os::capture::Event::Taken(p) => jobs::save_shot(&self.link, &st.cfg.shots, p),
+                os::capture::Event::Failed => self.shot_saved(Err(String::new())),
+                os::capture::Event::Busy(b) => {
+                    st.shot_keys_taken = b;
+                    self.dirty |= topic::VIEW;
+                }
+            },
+            Msg::Shot(s) => self.shot_saved(s),
+            Msg::ShotFolder(p) => self.set(|c| c.shots.folder = p),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
@@ -1097,6 +1107,7 @@ impl App {
             reduced: !sys.animations,
         };
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        self.listen_for_shots();
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1573,7 +1584,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::Shots, &c.shots.prefix)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();
@@ -1956,6 +1967,9 @@ impl App {
             self.take_over();
             self.look_around();
         }
+        if was.shots != now.shots {
+            self.listen_for_shots();
+        }
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
         }
@@ -2027,6 +2041,7 @@ impl App {
         self.save();
         audio::stop_listening();
         keys::stop();
+        os::capture::stop();
         tray::stop();
         self.screens.clear();
         if !self.run.trial {

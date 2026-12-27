@@ -2,7 +2,7 @@
 //! a screenshot in the pill.
 use crate::app::{file, App, Tick};
 use crate::icons::BIG;
-use crate::jobs::Copied;
+use crate::jobs::{Copied, Msg, Saved};
 use crate::overlay::Slot;
 use crate::state::*;
 use crate::surface::Place;
@@ -17,7 +17,7 @@ use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
 use smooth_platform::image::Pixels;
-use smooth_platform::{apps, clipboard, keys, util, wins};
+use smooth_platform::{apps, capture, clipboard, keys, util, wins};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -99,6 +99,13 @@ impl App {
     }
     /// What was copied a day ago goes, unless it is pinned.
     pub fn expire_clips(&mut self) {
+        // Screenshots stay where the user has them. One that was deleted there is gone here too; a drive
+        // on the network might take its time to say so, and is not asked.
+        let ours = file("stash");
+        let lost = |p: &str| !p.starts_with(r"\\") && !std::path::Path::new(p).starts_with(&ours) && !std::path::Path::new(p).exists();
+        if self.st.stash.forget_lost(|p| !lost(p)) {
+            self.forget_pictures(vec![]);
+        }
         if let Some(gone) = self.st.stash.expire(util::now()) {
             self.forget_pictures(gone);
         }
@@ -296,6 +303,39 @@ impl App {
         }
         self.pasting = Some(p);
         self.after(Tick::Paste, 12);
+    }
+
+    // Our own screenshots.
+
+    /// Have the keys while the settings say so, and the options they say.
+    pub fn listen_for_shots(&mut self) {
+        let c = &self.st.cfg.shots;
+        if !c.on || self.run.hands_off {
+            return capture::stop();
+        }
+        let accent = u32::from_str_radix(self.st.pal.accent.hex().trim_start_matches('#'), 16).unwrap_or(0);
+        let o = capture::Options { pointer: c.pointer, magnify: c.magnify, hide: c.hide, accent, help: tr("Drag to choose an area. Enter keeps it, Esc gives up.").into() };
+        capture::start(o, self.link.post(Msg::Captured));
+    }
+    pub fn shot_saved(&mut self, s: Result<Saved, String>) {
+        let s = match s {
+            Ok(s) => s,
+            Err(e) => return self.say(tr("The screenshot could not be saved"), &e),
+        };
+        let name = s.path.rsplit('\\').next().unwrap_or("").to_string();
+        if self.st.cfg.feeds.clipboard {
+            self.keep_as(StashKind::Image(s.path), Some(s.picture));
+            let id = self.st.stash.items.first().map(|i| i.id);
+            if let Some(id) = id {
+                self.offer(id, s.small);
+            }
+            if id.is_some() && self.st.shot.map(|s| s.id) == id {
+                return;
+            }
+        }
+        if !self.quiet() {
+            self.say(tr("Screenshot saved"), &name);
+        }
     }
 
     // A screenshot on offer.

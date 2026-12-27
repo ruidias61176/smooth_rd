@@ -461,6 +461,10 @@ impl Drop for Source {
     }
 }
 
+/// Wherever it is: OneDrive moves it.
+pub fn desktop() -> Option<PathBuf> {
+    known_dir(&FOLDERID_Desktop)
+}
 fn known_dir(id: &GUID) -> Option<PathBuf> {
     unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok().map(take).filter(|p| !p.is_empty()).map(PathBuf::from) }
 }

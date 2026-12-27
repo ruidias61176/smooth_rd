@@ -132,6 +132,10 @@ of its own, so that the file can have a name that says something wherever it is 
 picture, so the same one is never there twice. There is room for 60 pictures and 150 other things; what is kept for good does not count.
 Whatever is not pinned goes after 24 hours, or at the next start if Smooth was not running then. Login codes are never on the list.
 
+Screenshots of our own come from `platform/capture.rs`, on a thread that has the two keys and the window for choosing an area. The rules for that
+window and for the names are in `core/shots.rs`. The list points at the file where the user has it, and forgets it when the file is deleted.
+The keys are asked for with `RegisterHotKey`: while another program has them, it keeps them, and we ask again every five seconds.
+
 Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only
 pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that
 sends the message. If the window does not come, or runs as administrator, it stays with copying, and the pill says so.

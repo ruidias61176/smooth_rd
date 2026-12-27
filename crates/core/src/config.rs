@@ -57,6 +57,10 @@ choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl, Pt });
 choice!(Size { Normal, Small, Large, Larger });
+choice!(
+    /// What kind of file a screenshot becomes.
+    Format { Png, Jpg }
+);
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Size {
@@ -126,6 +130,7 @@ pub struct Config {
     pub weather: WeatherCfg,
     pub search: SearchCfg,
     pub alerts: Alerts,
+    pub shots: Shots,
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
@@ -255,6 +260,24 @@ pub struct Alerts {
     pub muted: Vec<String>,
 }
 
+/// Screenshots Smooth takes itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shots {
+    /// Print Screen for everything, Ctrl+4 for a part.
+    pub on: bool,
+    /// Where they are saved; empty for the desktop.
+    pub folder: String,
+    /// What their names begin with. A number follows.
+    pub prefix: String,
+    pub format: Format,
+    /// With the mouse pointer.
+    pub pointer: bool,
+    pub magnify: bool,
+    /// A tool to make parts unreadable.
+    pub hide: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Games {
@@ -363,6 +386,11 @@ impl Default for Alerts {
         Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
+impl Default for Shots {
+    fn default() -> Self {
+        Self { on: true, folder: String::new(), prefix: "rd.".into(), format: Format::Png, pointer: true, magnify: true, hide: false }
+    }
+}
 impl Default for Games {
     fn default() -> Self {
         Self { step_aside: true, exes: vec![] }
@@ -416,6 +444,7 @@ impl Config {
             weather: section(&t, "weather"),
             search: section(&t, "search"),
             alerts: section(&t, "alerts"),
+            shots: section(&t, "shots"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
@@ -436,6 +465,7 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        self.shots.prefix = crate::shots::clean_prefix(&self.shots.prefix);
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
@@ -472,6 +502,8 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
+        assert_eq!((c.shots.prefix.as_str(), c.shots.folder.as_str(), c.shots.hide), ("rd.", "", false));
+        c.shots.folder = "D:\\Capturas".into();
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);

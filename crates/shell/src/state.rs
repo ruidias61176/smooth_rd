@@ -79,6 +79,7 @@ pub enum Page {
     Home,
     Search,
     Alerts,
+    Shots,
     Keys,
     Ai,
     Feeds,
@@ -86,7 +87,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Shots, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -111,6 +112,8 @@ pub enum Field {
     Limits,
     Name,
     Font,
+    /// What the names of screenshots begin with.
+    Shots,
     Filter,
     /// The search in what was copied.
     Clips,
@@ -218,6 +221,10 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    /// Take a screenshot: of a part, or of everything.
+    Capture(bool),
+    /// Choose where they go, or back to the desktop.
+    ShotFolder,
     Quit,
     RestartExplorer,
 }
@@ -394,6 +401,8 @@ pub struct State {
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
+    /// Another program has the keys for screenshots.
+    pub shot_keys_taken: bool,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
@@ -479,6 +488,7 @@ impl State {
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),
+            shot_keys_taken: false,
             github: vec![],
             update: Update::default(),
             wallpaper: None,

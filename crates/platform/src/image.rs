@@ -126,21 +126,27 @@ pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
     }
 }
 pub fn save_png(path: &std::path::Path, p: &Pixels) -> Result<()> {
+    save(path, p, &GUID_ContainerFormatPng, GUID_WICPixelFormat32bppBGRA)
+}
+/// Smaller for photographs, but it knows no transparency and blurs text a little.
+pub fn save_jpg(path: &std::path::Path, p: &Pixels) -> Result<()> {
+    save(path, p, &GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR)
+}
+fn save(path: &std::path::Path, p: &Pixels, kind: &GUID, mut fmt: GUID) -> Result<()> {
     unsafe {
         let f = wic()?;
         let bmp = f.CreateBitmapFromMemory(p.w, p.h, &GUID_WICPixelFormat32bppPBGRA, p.w * 4, &p.bgra)?;
         let c = f.CreateFormatConverter()?;
-        c.Initialize(&bmp, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+        c.Initialize(&bmp, &fmt, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
         let s = f.CreateStream()?;
         s.InitializeFromFilename(&HSTRING::from(path.as_os_str()), GENERIC_WRITE.0)?;
-        let e = f.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
+        let e = f.CreateEncoder(kind, std::ptr::null())?;
         e.Initialize(&s, WICBitmapEncoderNoCache)?;
         let mut fr = None;
         e.CreateNewFrame(&mut fr, std::ptr::null_mut())?;
         let fr = fr.ok_or(Error::from(E_FAIL))?;
         fr.Initialize(None)?;
         fr.SetSize(p.w, p.h)?;
-        let mut fmt = GUID_WICPixelFormat32bppBGRA;
         fr.SetPixelFormat(&mut fmt)?;
         fr.WriteSource(&c, std::ptr::null())?;
         fr.Commit()?;

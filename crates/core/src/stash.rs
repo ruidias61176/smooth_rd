@@ -156,8 +156,9 @@ pub fn is_picture(path: &str) -> bool {
 pub fn is_shot(program: &str, keys: Option<u64>) -> bool {
     let p = program.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
     let p = p.strip_suffix(".exe").unwrap_or(&p);
-    const TAKERS: [&str; 16] = [
+    const TAKERS: [&str; 17] = [
         "snippingtool",
+        "lightscreen",
         "screenclippinghost",
         "screensketch",
         "sharex",
@@ -249,6 +250,13 @@ impl Stash {
         let (keep, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.items).into_iter().partition(stays);
         self.items = keep;
         Some(images(&gone))
+    }
+    /// Forget pictures whose file is gone; `there` knows whether it is. Pinning does not bring them back.
+    /// `false` when none was.
+    pub fn forget_lost(&mut self, there: impl Fn(&str) -> bool) -> bool {
+        let before = self.items.len();
+        self.items.retain(|i| !matches!(&i.kind, StashKind::Image(p) if !there(p)));
+        self.items.len() < before
     }
     /// What fits a query, pinned ones first, then the newest. Every word has to be in there somewhere.
     pub fn find(&self, query: &str, sort: Sort) -> Vec<u64> {
@@ -366,6 +374,17 @@ mod tests {
         // The clock was years ahead for a moment.
         s.push(text("future"), now + 400 * Stash::TIME, None);
         assert_eq!((s.expire(now), s.items.len()), (Some(vec![]), 3));
+    }
+    #[test]
+    fn deleted_files_are_forgotten() {
+        let mut s = Stash::default();
+        for n in ["a", "b"] {
+            s.push(image(n), 1, Some(SHOT));
+        }
+        s.push(text("b.png"), 1, None);
+        s.items[1].pinned = true;
+        assert!(s.forget_lost(|p| p != "b.png") && !s.forget_lost(|p| p != "b.png"));
+        assert_eq!(s.items.iter().map(|i| i.kind.clone()).collect::<Vec<_>>(), [text("b.png"), image("a")]);
     }
     #[test]
     fn finds() {

@@ -25,6 +25,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
+        Page::Shots => (g::PICTURE, tr("Screenshots")),
         Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
@@ -320,6 +321,24 @@ fn rows(l: &mut List, p: Page) {
             }
             l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
         }
+        Page::Shots => {
+            let s = &cfg.shots;
+            l.section(tr("Screenshots"));
+            l.toggle(tr("Take them with Smooth"), tr("Print Screen for all screens, Ctrl+4 for an area"), s.on, |c| c.shots.on ^= true);
+            if s.on {
+                if st.shot_keys_taken {
+                    l.note(tr("Another program has these keys. Close it, and a few seconds later they work here."));
+                }
+                l.section(tr("Files"));
+                l.field(tr("Name begins with"), tr("A number follows"), Field::Shots, "rd.");
+                l.pick(tr("Format"), "", picks!(s.format, shots.format; "PNG" => Format::Png, "JPG" => Format::Jpg));
+                l.switch(tr("Save in another folder"), if s.folder.is_empty() { tr("Now they go to the desktop") } else { &s.folder }, !s.folder.is_empty(), Act::ShotFolder);
+                l.section(tr("Picture"));
+                l.toggle(tr("With the mouse pointer"), "", s.pointer, |c| c.shots.pointer ^= true);
+                l.toggle(tr("Magnifier while choosing"), tr("Ctrl+M switches it for one time"), s.magnify, |c| c.shots.magnify ^= true);
+                l.toggle(tr("Tool to hide personal data"), tr("Makes parts unreadable before the file is saved"), s.hide, |c| c.shots.hide ^= true);
+            }
+        }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));
             l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
@@ -340,6 +359,8 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + B", tr("Apps in the background")),
                 ("Win + V", tr("What you copied")),
                 ("Alt + Tab", tr("Switch windows")),
+                ("Print Screen", tr("Screenshot of all screens")),
+                ("Ctrl + 4", tr("Screenshot of an area")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),
             ] {

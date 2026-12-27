@@ -13,6 +13,7 @@ pub mod quickadd;
 pub mod release;
 pub mod removal;
 pub mod search;
+pub mod shots;
 pub mod stash;
 pub mod store;
 pub mod tasks;

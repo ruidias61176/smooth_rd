@@ -103,7 +103,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 Download `smooth.exe` from the [latest release](https://github.com/ruidias61176/smooth_rd/releases/latest). It is one file:
 
 ```
-smooth.exe --try        beside the Windows taskbar, no keys taken
+smooth.exe --try        beside the Windows taskbar, no keys taken but those for screenshots
 smooth.exe              the real thing
 smooth.exe --install    copies it to your programs, with a shortcut
 ```
@@ -140,6 +140,11 @@ time at rest comes from reading the load for the islands every two seconds, and 
 
 This is a modified version of [Smooth](https://github.com/fursonek/smooth) by fursonek, changed since December 2026 and under the same licence.
 Updates come from this repository, login codes are never saved, and what was copied is deleted after 24 hours unless it is pinned.
+
+It also speaks Portuguese, and takes screenshots itself: Print Screen for all screens, Ctrl+4 for an area with a magnifier. They are saved on
+the desktop as `rd.1.png`, `rd.2.png` and so on, and copied. The folder, the name and the format can be changed under *Settings → Screenshots*,
+where there is also a tool that makes personal data unreadable before a picture is saved. How this works follows
+[Lightscreen](https://github.com/ckaiser/Lightscreen) by Christian Kaiser (GPL 2 or later); the code is new.
 
 ## Privacy
 
