@@ -23,6 +23,8 @@ const HINTS: &[&str] = &[
     "uwierzyteln",
     "código",
     "codigo",
+    "autentica",
+    "palavra-passe",
     "codice",
     "bestätigung",
     "bestatigung",
