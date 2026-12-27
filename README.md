@@ -100,7 +100,7 @@ Replacing a part of the system is only acceptable if it can never leave you with
 
 ## Getting it
 
-Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
+Download `smooth.exe` from the [latest release](https://github.com/ruidias61176/smooth_rd/releases/latest). It is one file:
 
 ```
 smooth.exe --try        beside the Windows taskbar, no keys taken
@@ -136,6 +136,11 @@ Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, Dece
 The interface sleeps between events, and the compositor moves things at the refresh rate of each screen without it. Processor
 time at rest comes from reading the load for the islands every two seconds, and from the sound wave while music plays.
 
+## This fork
+
+This is a modified version of [Smooth](https://github.com/fursonek/smooth) by fursonek, changed since December 2026 and under the same licence.
+Updates come from this repository, login codes are never saved, and what was copied is deleted after 24 hours unless it is pinned.
+
 ## Privacy
 
 There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
@@ -144,14 +149,14 @@ else talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
+| New versions | nothing about you or your computer, to [GitHub](https://github.com/ruidias61176/smooth_rd/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | GitHub activity | your public contributions page, once you enter a user name |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
 
-Login codes are found by looking at notifications on your computer, and stay there. The clipboard list, pictures included, is
-a folder on your computer and nothing else. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the
+Login codes are found by looking at notifications on your computer, are offered for a moment, and are never saved. The clipboard list, pictures included, is
+a folder on your computer and nothing else. Whatever is not pinned is deleted after 24 hours. It can be switched off, and leaves out what password managers mark as private. AI plan limits come from files T3 Code and Codex keep on your computer and from the
 status line of Claude Code, which you can connect in the settings; Smooth never signs in anywhere for them. The pictures of
 people in notifications come from the list of notifications Windows keeps.
 

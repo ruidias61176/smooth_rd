@@ -63,7 +63,7 @@ const LARGE: usize = 12;
 impl App {
     /// Something was copied somewhere.
     pub fn copied(&mut self, c: Copied) {
-        // A code that was just offered is already there.
+        // A code that was just offered is not kept.
         if let (StashKind::Text(t), Some(code)) = (&c.kind, &self.st.code) {
             if *t == code.digits {
                 return;
@@ -96,6 +96,12 @@ impl App {
     fn keep_as(&mut self, k: StashKind, p: Option<Picture>) {
         let gone = self.st.stash.push(k, util::now(), p);
         self.forget_pictures(gone);
+    }
+    /// What was copied a day ago goes, unless it is pinned.
+    pub fn expire_clips(&mut self) {
+        if let Some(gone) = self.st.stash.expire(util::now()) {
+            self.forget_pictures(gone);
+        }
     }
     /// The list has changed, and these pictures are no longer in it.
     pub fn forget_pictures(&mut self, gone: Vec<String>) {

@@ -191,6 +191,8 @@ impl Stash {
     /// How much all of them may take.
     const PICTURE_BYTES: u64 = 400_000_000;
     const TEXT_BYTES: u64 = 1_500_000;
+    /// How long something stays that is not pinned, in seconds.
+    pub const TIME: i64 = 24 * 60 * 60;
 
     /// The same thing copied again moves up. Returns image files that fell out.
     pub fn push(&mut self, kind: StashKind, at: i64, picture: Option<Picture>) -> Vec<String> {
@@ -235,6 +237,18 @@ impl Stash {
         let (keep, gone) = std::mem::take(&mut self.items).into_iter().partition(|i| i.pinned);
         self.items = keep;
         images(&gone)
+    }
+    /// Let go of what is too old, and of codes that earlier versions wrote down. Pinned things survive.
+    /// Returns image files that fell out, or `None` when nothing did.
+    pub fn expire(&mut self, now: i64) -> Option<Vec<String>> {
+        // Far in the future means that the clock was wrong; such a thing would never get old.
+        let stays = |i: &StashItem| i.pinned || !matches!(i.kind, StashKind::Code { .. }) && now.abs_diff(i.at) < Self::TIME as u64;
+        if self.items.iter().all(stays) {
+            return None;
+        }
+        let (keep, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.items).into_iter().partition(stays);
+        self.items = keep;
+        Some(images(&gone))
     }
     /// What fits a query, pinned ones first, then the newest. Every word has to be in there somewhere.
     pub fn find(&self, query: &str, sort: Sort) -> Vec<u64> {
@@ -330,6 +344,28 @@ mod tests {
         s.push(image(1), 2, Some(Picture { shot: false, ..SHOT }));
         s.push(image(1), 3, None);
         assert_eq!((s.items.len(), s.items[0].picture), (1, Some(SHOT)));
+    }
+    #[test]
+    fn a_day_is_enough() {
+        let now = 10 * Stash::TIME;
+        let mut s = Stash::default();
+        s.push(text("pinned"), now - 5 * Stash::TIME, None);
+        s.items[0].pinned = true;
+        s.push(image("old"), now - Stash::TIME, Some(SHOT));
+        s.push(text("old"), now - Stash::TIME, None);
+        s.push(text("almost"), now - Stash::TIME + 1, None);
+        s.push(StashKind::Code { code: "482913".into(), from: "Bank".into() }, now, None);
+        s.push(text("new"), now, None);
+        assert_eq!(s.expire(now), Some(vec!["old.png".into()]));
+        let left: Vec<String> = s.items.iter().map(StashItem::line).collect();
+        assert_eq!(left, ["new", "almost", "pinned"]);
+        assert_eq!(s.expire(now), None, "nothing more to do");
+        // Used again, it starts anew.
+        s.push(text("almost"), now, None);
+        assert_eq!((s.expire(now + 1), s.items.len()), (None, 3));
+        // The clock was years ahead for a moment.
+        s.push(text("future"), now + 400 * Stash::TIME, None);
+        assert_eq!((s.expire(now), s.items.len()), (Some(vec![]), 3));
     }
     #[test]
     fn finds() {
