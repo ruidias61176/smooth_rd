@@ -472,7 +472,7 @@ impl Page {
                         let more = if s.magnify { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
                             let a = p.area();
-                            draw_sprite(p, &cx.st.pal, &s.draw, a)
+                            draw_sprite(p, if s.draw == Drawn::Mark { &cx.st.bar } else { &cx.st.pal }, &s.draw, a)
                         })?;
                         l.stretch()?;
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;

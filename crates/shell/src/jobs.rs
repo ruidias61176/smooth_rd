@@ -408,7 +408,7 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
                 }
                 _ => std::fs::read_to_string(&copy).unwrap_or_default(),
             };
-            all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
+            all.extend(ics::events(&text, u, today.add(-60), today.add(370), &to_local));
         }
         all.sort_by_key(|e| e.start);
         link.send(Msg::Events(all, health));

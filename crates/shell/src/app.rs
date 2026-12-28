@@ -12,9 +12,11 @@ use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::date::minutes;
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::{tr, Tongue};
+use smooth_core::i18n::{capital, tr, Tongue};
 use smooth_core::release::{Memory, News, Version};
+use smooth_core::remind::{Soon, Told};
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
@@ -202,6 +204,8 @@ pub struct App {
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
+    /// The events the user was reminded of.
+    told: Told,
     /// An app that is asked to come out of the notification area: id, program, and what was tried.
     pub raising: Option<(String, String, u8)>,
     pub switch_all: Vec<isize>,
@@ -227,6 +231,16 @@ pub struct App {
 
 pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
+}
+
+/// The colour of the wallpaper along the edge where the bar is: a twelfth of its height.
+fn edge_of(bgra: &[u8], w: usize, top: bool) -> Color {
+    let rows = bgra.len() / 4 / w.max(1);
+    let n = (rows / 12).max(1).min(rows) * w * 4;
+    let part = if top { &bgra[..n] } else { &bgra[bgra.len() - n..] };
+    let sum = part.as_chunks::<4>().0.iter().fold([0u64; 3], |s, p| [s[0] + p[0] as u64, s[1] + p[1] as u64, s[2] + p[2] as u64]);
+    let mean = |v: u64| v as f32 / (part.len() / 4).max(1) as f32 / 255.0;
+    Color { r: mean(sum[2]), g: mean(sum[1]), b: mean(sum[0]), a: 1.0 }
 }
 
 impl App {
@@ -302,6 +316,7 @@ impl App {
             tray_click: None,
             starting: vec![],
             raising: None,
+            told: Told::default(),
             switch_all: vec![],
             pasting: None,
             flight: None,
@@ -521,6 +536,7 @@ impl App {
                 self.power();
                 self.screen_time();
                 self.expire_clips();
+                self.remind();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -1069,9 +1085,10 @@ impl App {
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
                 let glass = !self.walls.is_empty();
-                if accent != st.accent || glass {
-                    st.accent = accent;
-                    self.look();
+                let was = (st.accent, st.bar);
+                st.accent = accent;
+                self.look();
+                if was != (self.st.accent, self.st.bar) || glass {
                     self.restyle();
                 }
                 self.dirty |= topic::WALL;
@@ -1117,7 +1134,10 @@ impl App {
             },
             reduced: !sys.animations,
         };
+        let top = cfg.bar.edge == Edge::Top;
         self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        let behind = self.st.wallpaper.as_ref().filter(|_| !self.solid()).map(|w| edge_of(&w.bgra, w.w as usize, top));
+        self.st.bar = behind.map_or(self.st.pal, |b| self.st.pal.over(b));
         self.listen_for_shots();
     }
     /// Without transparency in Windows there is nothing to blur.
@@ -1717,6 +1737,31 @@ impl App {
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
+    /// Events that are about to start.
+    fn remind(&mut self) {
+        let st = &self.st;
+        if !st.cfg.alerts.events {
+            return;
+        }
+        let theirs = st.events.iter().filter(|e| !e.all_day).map(|e| Soon { start: e.start, title: &e.title, link: &e.link });
+        // Without a time an own event is for the whole day.
+        let own = st.own.iter().filter(|e| minutes(e.start) != 0).map(|e| Soon { start: e.start, title: &e.title, link: "" });
+        let Some(r) = self.told.due(st.now, theirs.chain(own)) else { return };
+        if self.quiet() {
+            return;
+        }
+        let when = if r.left > 0 { format!("{} {} min", tr("in"), r.left) } else { tr("now").to_string() };
+        let mut body = format!("{} · {}", capital(&when), self.st.clock(minutes(r.start)));
+        if r.others > 0 {
+            body += &format!(" · +{}", r.others);
+        }
+        self.say(&r.title, &body);
+        if let Some(t) = &mut self.st.toast {
+            // Nobody asked for it just now, so there is more time to notice it.
+            t.until = t.until.max(Instant::now() + Duration::from_secs(if r.left <= 2 { 60 } else { 20 }));
+            t.to = To::Event(r.link);
+        }
+    }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
     fn tray_in_panel(&self) -> bool {
         self.panel() == Some(&What::Quick(Quick::Main))
@@ -1963,6 +2008,8 @@ impl App {
             self.after(Tick::Restyle, 25);
         }
         if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+            // Another part of the wallpaper is behind the bar.
+            self.look();
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.

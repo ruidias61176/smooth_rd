@@ -146,6 +146,20 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The same, for thin things on glass that much shows through. On light glass white text has little to stand out from, so
+    /// whatever is weaker than text comes closer to it, as far as needed. `behind`: what is behind the glass.
+    pub fn over(self, behind: Color) -> Self {
+        let glass = behind.alpha(1.0).mix(self.tint.0.alpha(1.0), self.tint.0.a);
+        let most = self.text.contrast(glass);
+        let seen = |c: Color| glass.mix(c.alpha(1.0), c.a).contrast(glass);
+        let enough = |c: Color, wanted: f32, share: f32| {
+            let goal = wanted.min(most * share);
+            (0..=20).map(|i| c.mix(self.text, i as f32 / 20.0)).find(|c| seen(*c) >= goal).unwrap_or(self.text)
+        };
+        let accent = enough(self.accent, 3.0, 0.8);
+        let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
+        Self { accent, on_accent, dim: enough(self.dim, 4.5, 0.85), faint: enough(self.faint, 2.5, 0.7), ..self }
+    }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
@@ -232,6 +246,23 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn light_glass_gets_stronger_colours() {
+        let green = rgb(0x7fd6a6);
+        let dark = Palette::new(true, green, 0.8);
+        let p = dark.over(rgb(0x303030));
+        assert_eq!((p.accent, p.dim, p.faint), (dark.accent, dark.dim, dark.faint), "nothing to do on dark glass");
+        let clear = Palette::new(true, green, 0.3);
+        let grey = rgb(0xc0ccc8);
+        let glass = grey.mix(clear.tint.0.alpha(1.0), 0.3);
+        let p = clear.over(grey);
+        assert!(p.accent.contrast(glass) > 1.3 * green.contrast(glass), "{}", p.accent.contrast(glass));
+        assert!(p.dim.a > clear.dim.a && p.faint.a > clear.faint.a);
+        assert_eq!(p.text, clear.text);
+        let light = Palette::new(false, green, 0.3);
+        let p = light.over(rgb(0x202020));
+        assert!(p.accent.luminance() <= light.accent.luminance(), "darker on light glass");
     }
     #[test]
     fn text_is_readable_on_every_accent() {

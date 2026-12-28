@@ -5,8 +5,16 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.5.4
 
+### Novo
+
+- Aviso 10 e 2 minutos antes de cada evento dos calendários, na pílula. Desliga-se em Definições → Avisos → Antes dos eventos.
+- Botão "Entrar" nos eventos com um link do Zoom, Teams, Meet, Webex, Whereby ou Jitsi, no aviso e no calendário. Nos eventos do Moodle, o
+  botão "Abrir" leva à página do evento ou ao calendário desse dia.
+- A dois minutos do início, o evento com link aparece na pílula mesmo com música a tocar.
+
 ### Melhor
 
+- As cores da barra ganham contraste quando o vidro é claro.
 - A espiral do botão Iniciar tem menos voltas e linhas mais grossas, para se ver melhor.
 
 ## 0.5.3

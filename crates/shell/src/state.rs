@@ -261,6 +261,17 @@ impl Timer {
     }
 }
 
+/// Something in the calendar of a day.
+pub struct Entry {
+    pub start: i64,
+    pub end: i64,
+    pub title: String,
+    pub place: String,
+    pub link: String,
+    /// The index of an event made here.
+    pub own: Option<usize>,
+}
+
 /// Something the pill says for a few seconds.
 #[derive(Clone, Debug)]
 pub struct Toast {
@@ -275,6 +286,8 @@ pub enum To {
     Sender,
     /// A thread of T3 Code.
     Thread(String),
+    /// An event that is about to start, and where to join it.
+    Event(String),
     Update,
 }
 
@@ -343,6 +356,8 @@ pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
     pub pal: Palette,
+    /// The colours of the bar, which has only the wallpaper behind it.
+    pub bar: Palette,
     /// Taken from the wallpaper.
     pub accent: Color,
     /// Local time in seconds.
@@ -440,6 +455,7 @@ impl State {
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
+            bar: Palette::new(true, accent, cfg.look.tint),
             cfg,
             look,
             accent,
@@ -606,6 +622,9 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
+        } else if let Some(i) = self.next_event().filter(|i| self.events[*i].start <= self.now + 120 && !self.events[*i].link.is_empty()) {
+            // Whoever is about to join something needs the button more than the music.
+            Pill::Next(i)
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some(i) = self.next_event() {
@@ -640,17 +659,24 @@ impl State {
     fn next_event(&self) -> Option<usize> {
         self.events.iter().position(|e| !e.all_day && e.start >= self.now - 300 && e.start <= self.now + 3600)
     }
-    /// Events of one day, own ones included, in order: start, end, title, place, index of an own event.
-    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>)> {
+    /// Events of one day, own ones included, in order.
+    pub fn agenda(&self, day: Date) -> Vec<Entry> {
         let (a, b) = (day.at(0), day.add(1).at(0));
         let mut v: Vec<_> = self
             .events
             .iter()
             .filter(|e| e.start < b && e.end.max(e.start + 1) > a)
-            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
+            .map(|e| Entry { start: if e.all_day { a } else { e.start }, end: if e.all_day { b } else { e.end }, title: e.title.clone(), place: e.place.clone(), link: e.link.clone(), own: None })
             .collect();
-        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
-        v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
+        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| Entry {
+            start: e.start,
+            end: e.start,
+            title: e.title.clone(),
+            place: String::new(),
+            link: String::new(),
+            own: Some(i),
+        }));
+        v.sort_by(|a, b| (a.start, &a.title).cmp(&(b.start, &b.title)));
         v
     }
     pub fn unread(&self) -> usize {
@@ -688,10 +714,10 @@ mod tests {
     fn a_holiday_lasts_all_day() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
         let d = Date::new(2026, 12, 24);
-        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
+        st.events = vec![Event { title: "Holiday".into(), place: String::new(), link: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {
             let v = st.agenda(day);
-            assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
+            assert_eq!((v.len(), v[0].start, v[0].end), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
     }

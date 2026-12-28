@@ -56,7 +56,7 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let h = if i == Island::Pill { pill_height(st) } else { H };
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
+    let mut f = Flow { ui: None, sh, c: st.bar, x: 0.0, h };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), h)
 }
@@ -115,6 +115,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
                         To::Update => Act::Open(What::Update),
+                        To::Event(link) if !link.is_empty() => Act::Url(link.clone()),
+                        To::Event(_) => Act::Open(What::Home),
                     },
                 )
             }
@@ -644,11 +646,12 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(8.0);
         }
         Pill::Toast => {
-            let Some(Toast { note: n, .. }) = &st.toast else { return };
+            let Some(Toast { note: n, to, .. }) = &st.toast else { return };
             f.gap(16.0);
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
                 Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
+                None if matches!(to, To::Event(_)) => ui.p.icon(g::CALENDAR, r, 20.0, c.accent),
                 None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
                 None => ui.p.icon(g::BELL, r, 20.0, c.dim),
             });
@@ -659,6 +662,9 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
+            if let To::Event(link) = to {
+                join(f, link);
+            }
             f.gap(8.0);
             f.add(30.0, |ui, r| {
                 ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
@@ -722,9 +728,33 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(w, |ui, r| ui.text(&e.title, r, 13.0, 600, c.text));
             f.gap(8.0);
             f.text(&if min > 0 { format!("{} {min} min", tr("in")) } else { tr("now").to_string() }, 12.5, 400, c.dim);
-            f.gap(18.0);
+            if min <= 15 {
+                join(f, &e.link);
+            }
+            f.gap(if min <= 15 && !e.link.is_empty() { 9.0 } else { 18.0 });
         }
     }
+}
+
+/// What opening the address of an event is called.
+pub fn join_label(link: &str) -> &'static str {
+    if smooth_core::links::meets(link) {
+        tr("Join")
+    } else {
+        tr("Open")
+    }
+}
+/// A button that leads to where an event happens.
+fn join(f: &mut Flow, link: &str) {
+    if link.is_empty() {
+        return;
+    }
+    let label = join_label(link);
+    let w = f.sh.measure(label, 13.0, 600, None).0.ceil() + 26.0;
+    f.gap(12.0);
+    f.add(w, |ui, r| {
+        ui.button(r.center(w, 28.0), None, label, Kind::Primary, Act::Url(link.into()));
+    });
 }
 
 /// `482913` → `482 913`.

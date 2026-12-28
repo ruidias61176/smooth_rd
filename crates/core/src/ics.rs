@@ -5,6 +5,8 @@ use crate::date::{Date, DAY};
 pub struct Event {
     pub title: String,
     pub place: String,
+    /// Where it happens, if that can be opened.
+    pub link: String,
     /// Local seconds.
     pub start: i64,
     pub end: i64,
@@ -15,6 +17,9 @@ pub struct Event {
 struct Raw<'a> {
     title: String,
     place: String,
+    /// Addresses of the event itself, and its description.
+    links: String,
+    about: String,
     /// By the clocks of its zone. The other times are local seconds.
     start: Option<(i64, bool, Option<&'a Zone>)>,
     end: Option<i64>,
@@ -160,8 +165,9 @@ fn length(v: &str) -> Option<i64> {
     (any && num.is_empty()).then_some(total)
 }
 
-/// Everything touching `from..to` (days, `to` excluded). `to_local` turns UTC seconds into local ones.
-pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -> Vec<Event> {
+/// Everything touching `from..to` (days, `to` excluded). `to_local` turns UTC seconds into local ones, and `feed` is the address the
+/// calendar came from.
+pub fn events(text: &str, feed: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -> Vec<Event> {
     let unfolded = text.replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "");
     let (lo, hi) = (from.days() * DAY, to.days() * DAY);
     // No two clocks in the world are further apart.
@@ -191,6 +197,8 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
         match name.as_str() {
             "SUMMARY" => r.title = unescape(val),
             "LOCATION" => r.place = unescape(val),
+            "DESCRIPTION" => r.about = unescape(val),
+            "URL" | "CONFERENCE" | "X-GOOGLE-CONFERENCE" | "X-MICROSOFT-SKYPETEAMSMEETINGURL" => r.links += &format!(" {}", unescape(val)),
             "DTSTART" => r.start = read(params, val),
             "DTEND" => r.end = local(params, val),
             "DURATION" => r.length = length(val),
@@ -211,11 +219,15 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
         }
         let start = here(first, zone);
         let len = (r.end.or(r.length.map(|l| start + l)).unwrap_or(start + if all_day { DAY } else { 0 }) - start).max(0);
+        let link = crate::links::pick(&[&r.links, &r.place, &r.about], feed);
         let mut push = |t: i64| {
             let s = here(t, zone);
             let gone = r.skip.contains(&s) || r.recurrence_id.is_none() && moved.iter().any(|m| m.0 == r.uid && m.1 == s);
             if !gone && s < hi && (s + len > lo || s >= lo) {
-                out.push(Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day });
+                // What the clocks show here is as far from UTC now as it was then, or close enough for finding the day.
+                let page = || if all_day { None } else { crate::links::day(feed, 2 * s - to_local(s)) };
+                let link = if link.is_empty() { page().unwrap_or_default() } else { link.clone() };
+                out.push(Event { title: r.title.clone(), place: r.place.clone(), link, start: s, end: s + len, all_day });
             }
         };
         if r.rule.is_empty() || r.recurrence_id.is_some() {
@@ -337,7 +349,7 @@ mod tests {
     use super::*;
     fn list(body: &str, from: Date, days: i64) -> Vec<(String, String)> {
         let t = format!("BEGIN:VCALENDAR\r\n{}\r\nEND:VCALENDAR", body.replace('\n', "\r\n"));
-        events(&t, from, from.add(days), &|u| u + 3600).into_iter().map(|e| (e.title, format!("{} {}", Date::of(e.start).key(), crate::date::clock(crate::date::minutes(e.start), true)))).collect()
+        events(&t, "", from, from.add(days), &|u| u + 3600).into_iter().map(|e| (e.title, format!("{} {}", Date::of(e.start).key(), crate::date::clock(crate::date::minutes(e.start), true)))).collect()
     }
     #[test]
     fn single_folded_and_utc() {
@@ -383,11 +395,22 @@ mod tests {
         }
     }
     #[test]
+    fn events_that_can_be_joined() {
+        let one = |body: &str, feed: &str| {
+            events(&format!("BEGIN:VEVENT\nDTSTART:20261224T150000\n{body}\nEND:VEVENT"), feed, Date::new(2026, 12, 24), Date::new(2026, 12, 25), &|u| u + 3600).remove(0).link
+        };
+        assert_eq!(one("LOCATION:https://example.com/a\nDESCRIPTION:Hello\\nhttps://zoom.us/j/1\\nBye", ""), "https://zoom.us/j/1");
+        assert_eq!(one("X-GOOGLE-CONFERENCE:https://meet.google.com/abc\nDESCRIPTION:https://zoom.us/j/1", ""), "https://meet.google.com/abc");
+        assert_eq!(one("LOCATION:Room 3", ""), "");
+        let at = Date::new(2026, 12, 24).at(14 * 60);
+        assert_eq!(one("SUMMARY:x", "https://a.pt/calendar/export_execute.php?x"), format!("https://a.pt/calendar/view.php?view=day&time={at}"));
+    }
+    #[test]
     fn utc_does_not_follow_the_clocks_here() {
         let summer = Date::new(2026, 10, 25).at(60);
         let here = |utc| utc + if utc < summer { 7200 } else { 3600 };
         let t = "BEGIN:VEVENT\nDTSTART:20261019T130000Z\nRRULE:FREQ=WEEKLY\nEND:VEVENT";
-        let hours: Vec<_> = events(t, Date::new(2026, 10, 19), Date::new(2026, 11, 1), &here).iter().map(|e| crate::date::minutes(e.start) / 60).collect();
+        let hours: Vec<_> = events(t, "", Date::new(2026, 10, 19), Date::new(2026, 11, 1), &here).iter().map(|e| crate::date::minutes(e.start) / 60).collect();
         assert_eq!(hours, [15, 14]);
     }
     #[test]
@@ -465,7 +488,7 @@ mod tests {
     fn length_from_duration() {
         let len = |body: &str| {
             let t = format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:x\r\n{body}\r\nEND:VEVENT\r\nEND:VCALENDAR");
-            events(&t, Date::new(2026, 12, 20), Date::new(2026, 12, 31), &|u| u).into_iter().map(|e| (e.end - e.start) / 60).collect::<Vec<_>>()
+            events(&t, "", Date::new(2026, 12, 20), Date::new(2026, 12, 31), &|u| u).into_iter().map(|e| (e.end - e.start) / 60).collect::<Vec<_>>()
         };
         assert_eq!(len("DTSTART:20261222T090000\r\nDURATION:PT1H30M"), [90]);
         assert_eq!(len("DTSTART;VALUE=DATE:20261222\r\nDURATION:P2D"), [2 * 24 * 60]);
@@ -477,7 +500,7 @@ mod tests {
     }
     #[test]
     fn garbage_is_harmless() {
-        assert!(events("BEGIN:VEVENT\nDTSTART:2026\nDTSTART:ąąąąąąąąąąąą\nRRULE:FREQ=WEEKLY;BYDAY=X\nRRULE:FREQ=WEEKLY;BYDAY=€\nEND:VEVENT", Date::new(2026, 1, 1), Date::new(2026, 2, 1), &|x| x)
+        assert!(events("BEGIN:VEVENT\nDTSTART:2026\nDTSTART:ąąąąąąąąąąąą\nRRULE:FREQ=WEEKLY;BYDAY=X\nRRULE:FREQ=WEEKLY;BYDAY=€\nEND:VEVENT", "", Date::new(2026, 1, 1), Date::new(2026, 2, 1), &|x| x)
             .is_empty());
     }
 }

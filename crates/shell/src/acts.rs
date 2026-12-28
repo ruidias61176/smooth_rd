@@ -335,6 +335,10 @@ impl App {
             Act::Url(u) => {
                 self.expect();
                 self.close(false);
+                if self.st.toast.as_ref().is_some_and(|t| t.to == To::Event(u.clone())) {
+                    self.st.toast = None;
+                    self.dirty |= topic::NOTES;
+                }
                 let shot = u.starts_with("ms-screenclip:");
                 util::thread("open", move || {
                     if shot {

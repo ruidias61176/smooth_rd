@@ -523,3 +523,6 @@ Works, and refreshes every half hour = Działa, odświeża się co pół godziny
 This address opens a page, not a calendar = Ten adres otwiera stronę, nie kalendarz
 Refused: use the private .ics address = Odmowa: użyj prywatnego adresu .ics
 No answer; tried again in half an hour = Brak odpowiedzi; ponowna próba za pół godziny
+Join = Dołącz
+Before events = Przed wydarzeniami
+10 and 2 minutes before they start, with a button to join = 10 i 2 minuty przed rozpoczęciem, z przyciskiem do dołączenia

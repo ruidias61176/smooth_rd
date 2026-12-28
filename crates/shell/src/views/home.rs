@@ -379,7 +379,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     if list.is_empty() {
         ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
     }
-    for (i, (start, end, title, place, own)) in list.iter().take(4).enumerate() {
+    for (i, Entry { start, end, title, place, link, own }) in list.iter().take(4).enumerate() {
         let mut r = a.cut_top(40.0).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
@@ -393,6 +393,12 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         }
         if i == 3 && list.len() > 4 {
             ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
+        }
+        if !link.is_empty() && !past {
+            let label = super::bar::join_label(link);
+            let w = ui.p.measure(label, 13.0, 600).ceil() + 22.0;
+            ui.button(r.cut_right(w + 6.0).center(w, 26.0), None, label, Kind::Normal, Act::Url(link.clone()));
+            r.cut_right(6.0);
         }
         let w = ui.p.measure(title, 13.0, 400).min(r.w);
         ui.text(title, r, 13.0, 400, if past { c.dim } else { c.text });
