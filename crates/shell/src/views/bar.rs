@@ -69,6 +69,9 @@ pub fn pill_height(st: &State) -> f32 {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
+    if i == Island::Pill && st.reminds() {
+        ui.p.fill(ui.p.area(), 0.0, c.accent.alpha(0.28));
+    }
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);

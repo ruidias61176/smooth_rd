@@ -431,6 +431,8 @@ pub struct State {
     pub shot_keys_taken: bool,
     /// The button on the bar that what is being dragged would join.
     pub joining: Option<String>,
+    /// The pill draws attention to an event until the pointer has been there.
+    pub calling: bool,
     /// Files are being dragged over the apps.
     pub pinning: bool,
     pub github: Vec<(Date, u8, u32)>,
@@ -522,6 +524,7 @@ impl State {
             found: Default::default(),
             shot_keys_taken: false,
             joining: None,
+            calling: false,
             pinning: false,
             github: vec![],
             update: Update::default(),
@@ -663,6 +666,10 @@ impl State {
         } else {
             Pill::Idle
         }
+    }
+    /// Whether the pill says that an event is about to start.
+    pub fn reminds(&self) -> bool {
+        self.pill() == Pill::Toast && self.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(_)))
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {

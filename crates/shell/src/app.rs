@@ -1774,8 +1774,9 @@ impl App {
         self.say(&r.title, &body);
         if let Some(t) = &mut self.st.toast {
             // Nobody asked for it just now, so there is more time to notice it.
-            t.until = t.until.max(Instant::now() + Duration::from_secs(if r.left <= 2 { 60 } else { 20 }));
+            t.until = t.until.max(Instant::now() + Duration::from_secs(60));
             t.to = To::Event(r.link);
+            self.st.calling = true;
         }
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.

@@ -103,6 +103,7 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
+    calling: Cell<bool>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
@@ -179,6 +180,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
+            calling: Cell::new(false),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
         })
@@ -345,6 +347,34 @@ impl Glass {
         let r = self.target().rect;
         self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
         scale(&self.root, None, if down { 0.955 } else { 1.0 }, on, Duration::ZERO)
+    }
+    /// Grow and shrink like breathing until told to stop, so that it is noticed from the corner of an eye.
+    /// `ground`: the edge of the screen it stands on is below it, not above.
+    pub fn call(&self, on: bool, ground: bool, end: Option<Spring>) -> Result<bool> {
+        if on {
+            // It may still be changing its size, so the middle moves.
+            let r = self.target().rect;
+            self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: if ground { r.bottom() } else { r.y }, Z: 0.0 })?;
+        }
+        if self.calling.replace(on) == on {
+            return Ok(false);
+        }
+        if !on {
+            scale(&self.root, None, 1.0, end, Duration::ZERO)?;
+            return Ok(false);
+        }
+        let c = &self.gfx.compositor;
+        let soft = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.37, Y: 0.0 }, Vector2 { X: 0.63, Y: 1.0 })?;
+        for side in SIDES {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            for (t, x) in [(0.0, 1.0), (0.5, 1.07), (1.0, 1.0)] {
+                a.InsertKeyFrameWithEasingFunction(t, x, &soft)?;
+            }
+            a.SetDuration(span(Duration::from_millis(1300)))?;
+            a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+            self.root.StartAnimation(side, &a)?;
+        }
+        Ok(true)
     }
     /// Rise towards the pointer by `dy` pixels; 0 to lie down again.
     pub fn lift(&self, dy: f32, on: Option<Spring>) -> Result<()> {

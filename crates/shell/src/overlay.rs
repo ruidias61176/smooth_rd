@@ -341,6 +341,14 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    let calls = *i == Island::Pill && st.calling && st.reminds() && matches!(what, What::Island(_)) && !motion.reduced && !held;
+                    if s.glass.call(calls, st.cfg.bar.edge == Edge::Bottom, motion.bounce())? {
+                        // It is a little wider than its place now.
+                        if let Some((_, c)) = self.carriers.iter().find(|c| c.0 == *i) {
+                            self.bars.Children()?.Remove(&c.visual)?;
+                            self.bars.Children()?.InsertAtTop(&c.visual)?;
+                        }
+                    }
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
