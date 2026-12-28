@@ -396,7 +396,8 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Group(v) => {
-            p.fill(r, r.h * 0.26, c.text.alpha(0.16));
+            // Nearly solid: when it grows out of the bar there is no glass behind it, and the small icons would float.
+            p.fill(r, r.h * 0.26, c.tint.0.alpha(1.0).mix(c.text, 0.2).alpha(0.9));
             let (pad, gap) = (r.h * 0.1, r.h * 0.06);
             let s = (r.h - 2.0 * pad - gap) / 2.0;
             // Two are side by side in the middle.
