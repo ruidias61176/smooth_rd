@@ -3,6 +3,24 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.1
+
+A primeira versão deste fork.
+
+### Novo
+
+- O Smooth está em português de Portugal.
+- Capturas de ecrã: Print Screen para todos os ecrãs e Ctrl+4 para uma área. Ficam no ambiente de trabalho.
+- A música do AIMP aparece na pílula.
+- As definições mostram o estado de cada calendário.
+
+### Corrigido
+
+- Um clique numa aplicação escondida junto ao relógio traz a janela de volta, em vez de abrir a aplicação outra vez.
+- A caixa de ícones da barra do Windows já não fica aberta quando o Smooth arranca.
+- Os programas em segundo plano sem nome aparecem com o nome da aplicação.
+- Os programas desinstalados deixam de ficar fixos na barra.
+
 ## 0.5.0
 
 ### New
