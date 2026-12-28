@@ -7,8 +7,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Melhor
 
-- O aviso antes dos eventos chama a atenção: a pílula aumenta e diminui, com a cor de destaque, até passares o rato por ela. O primeiro
-  aviso também dura 1 minuto.
+- O aviso antes dos eventos chama a atenção: a pílula fica amarela e preta, como um sinal de perigo, e aumenta e diminui até passares o
+  rato por ela. O primeiro aviso também dura 1 minuto.
 - Os grupos da barra têm um fundo mais sólido, que se mantém quando o ícone cresce.
 
 ## 0.5.4

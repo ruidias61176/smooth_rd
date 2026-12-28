@@ -146,6 +146,13 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// The yellow of warning signs. With the black below it nothing is easier to see.
+    pub const SIGN: Color = Color { r: 0.98, g: 0.776, b: 0.039, a: 1.0 };
+    /// For writing on that yellow.
+    pub fn on_sign(self) -> Self {
+        let ink = rgb(0x161616);
+        Self { text: ink, dim: ink.alpha(0.8), faint: ink.alpha(0.65), track: ink.alpha(0.12), glow: ink.alpha(0.1), accent: ink, on_accent: Self::SIGN, ..self }
+    }
     /// The same, for thin things on glass that much shows through. On light glass white text has little to stand out from, so
     /// whatever is weaker than text comes closer to it, as far as needed. `behind`: what is behind the glass.
     pub fn over(self, behind: Color) -> Self {
@@ -246,6 +253,12 @@ mod tests {
         assert!(!(20.0..=330.0).contains(&h), "{h}");
         assert_eq!(accent(&img(0x404040, 100)), None);
         assert_eq!(accent(&[]), None);
+    }
+    #[test]
+    fn a_sign_can_be_read() {
+        let p = Palette::new(true, rgb(0x7fd6a6), 0.6).on_sign();
+        assert!(p.text.contrast(Palette::SIGN) > 10.0 && p.on_accent.contrast(p.accent) > 10.0);
+        assert!(Palette::SIGN.mix(p.dim.alpha(1.0), p.dim.a).contrast(Palette::SIGN) > 4.5);
     }
     #[test]
     fn light_glass_gets_stronger_colours() {
