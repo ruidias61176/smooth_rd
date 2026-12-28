@@ -257,7 +257,8 @@ mod tests {
         let grey = rgb(0xc0ccc8);
         let glass = grey.mix(clear.tint.0.alpha(1.0), 0.3);
         let p = clear.over(grey);
-        assert!(p.accent.contrast(glass) > 1.3 * green.contrast(glass), "{}", p.accent.contrast(glass));
+        let (was, now, most) = (green.contrast(glass), p.accent.contrast(glass), p.text.contrast(glass));
+        assert!(now > was && now >= 0.8 * most, "{was} {now} {most}");
         assert!(p.dim.a > clear.dim.a && p.faint.a > clear.faint.a);
         assert_eq!(p.text, clear.text);
         let light = Palette::new(false, green, 0.3);
