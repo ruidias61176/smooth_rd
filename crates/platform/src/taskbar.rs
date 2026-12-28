@@ -116,6 +116,16 @@ pub fn cover() {
             }
         }
     }
+    // The box with more tray icons is a window of its own. If it was open, nobody could close it any more.
+    for class in [w!("TopLevelWindowForOverflowXamlIsland"), w!("NotifyIconOverflowWindow")] {
+        unsafe {
+            if let Ok(h) = FindWindowW(class, None) {
+                if IsWindowVisible(h).as_bool() {
+                    let _ = ShowWindowAsync(h, SW_HIDE);
+                }
+            }
+        }
+    }
 }
 /// After Explorer restarted: its new taskbar knows nothing of the old one.
 pub fn cover_again() {
