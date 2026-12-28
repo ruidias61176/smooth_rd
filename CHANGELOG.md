@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.2
+
+### Novo
+
+- O Smooth tem um símbolo novo, uma espiral quadrada. Dentro do Smooth, segue a cor de destaque escolhida em Definições → Aspeto.
+
+### Melhor
+
+- Em instalações novas, o nome das capturas de ecrã começa por "PS.". Quem já usa o Smooth pode mudá-lo em Definições → Capturas de
+  ecrã.
+
 ## 0.5.1
 
 A primeira versão deste fork.

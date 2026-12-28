@@ -85,11 +85,15 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, sub: &str) {
     ui.text(sub, a.cut_top(24.0), 13.5, 400, ui.c.dim);
     a.cut_top(18.0);
 }
-/// The mark of the app: four drops around a point.
+/// The mark of the app, in the colour of the user.
 pub fn mark(ui: &Ui, r: Rect) {
-    let c = ui.c;
-    let (s, gap) = (r.w * 0.46, r.w * 0.08);
-    for (i, col) in [c.accent, c.accent.mix(c.text, 0.55), c.accent.mix(c.text, 0.55), c.accent].into_iter().enumerate() {
-        ui.p.fill(rect(r.x + (i % 2) as f32 * (s + gap), r.y + (i / 2) as f32 * (s + gap), s, s), s * 0.38, col);
-    }
+    let k = ui.p.scale;
+    let n = smooth_core::mark::cells(r.w * k);
+    // A line is a whole number of pixels wide.
+    let u = (r.w * k / n as f32).floor().max(1.0) / k;
+    let r = r.center(u * n as f32, u * n as f32);
+    let (x, y) = ((r.x * k).round() / k, (r.y * k).round() / k);
+    let parts: Vec<Rect> = smooth_core::mark::lines(n).iter().map(|l| rect(x + l[0] as f32 * u, y + l[1] as f32 * u, l[2] as f32 * u, l[3] as f32 * u)).collect();
+    let (light, dark) = (ui.c.accent.mix(smooth_core::color::rgb(0xffffff), 0.18), ui.c.accent.mix(smooth_core::color::rgb(0), 0.22));
+    ui.p.fill_between(&parts, &[(0.0, light), (1.0, dark)], (x, y), (x + r.w, y + r.h));
 }

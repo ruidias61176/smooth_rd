@@ -238,6 +238,14 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
         }
     }
+    /// A part of something bigger that changes its colour from one point to another.
+    pub fn fill_between(&self, parts: &[Rect], stops: &[(f32, Color)], from: (f32, f32), to: (f32, f32)) {
+        if let Some(b) = self.gradient(stops, from, to) {
+            for a in parts {
+                unsafe { self.dc.FillRectangle(&r(*a), &b) }
+            }
+        }
+    }
     pub fn stroke(&self, a: Rect, radius: f32, width: f32, col: Color) {
         let a = a.inset(width / 2.0, width / 2.0);
         let q = (radius - width / 2.0).max(0.0).min(a.w / 2.0).min(a.h / 2.0);
