@@ -38,6 +38,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let windows = st.windows_on(id, monitor).len();
             let open = windows > 0;
             let game = id.starts_with("steam:");
+            if st.gone.contains(id) {
+                return vec![i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone()))];
+            }
             let mut v = vec![];
             if open && !game {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));

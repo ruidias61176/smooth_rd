@@ -335,7 +335,7 @@ pub fn taskbar_pins() -> Vec<Shortcut> {
     out
 }
 /// A path on a drive that is there, to something that is not.
-fn lost(path: &str) -> bool {
+pub fn lost(path: &str) -> bool {
     path.get(1..3) == Some(r":\") && std::path::Path::new(&path[..3]).exists() && !std::path::Path::new(path).exists()
 }
 fn pin(list: &[u8]) -> Option<Shortcut> {

@@ -458,12 +458,15 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
-/// A button of the app island: what it is called, what it does, its menu and its picture.
-pub fn button(st: &State, id: &str) -> (String, Act, Menu, Drawn) {
-    let picture = |id: &str, name: String| match st.icon(st.cfg.bar.icons.get(id).map_or(id, |i| i)) {
+fn icon_or_letter(st: &State, id: &str, name: String) -> Drawn {
+    match st.icon(st.cfg.bar.icons.get(id).map_or(id, |i| i)) {
         Some(b) => Drawn::Icon(b, 1.0),
         None => Drawn::Letter(name),
-    };
+    }
+}
+/// A button of the app island: what it is called, what it does, its menu and its picture.
+pub fn button(st: &State, id: &str) -> (String, Act, Menu, Drawn) {
+    let picture = |id: &str, name: String| if st.gone.contains(id) { Drawn::Missing } else { icon_or_letter(st, id, name) };
     let Some(g) = smooth_core::groups::find(&st.cfg.bar.groups, id) else {
         let name = st.app_name(id);
         return (name.clone(), Act::App(id.into()), Menu::App(id.into()), picture(id, name));
@@ -514,7 +517,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows", ["okno", "okna", "okien"])) };
             let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, act);
             s.alt = Act::Open(What::Menu(menu));
-            s.tip = Some(name);
+            s.tip = Some(if st.gone.contains(&t.id) { format!("{name}: {}", tr("This file is not there any more")) } else { name });
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);

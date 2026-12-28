@@ -66,6 +66,8 @@ pub enum Tick {
     Haul,
     /// Icons of what is being started hop again.
     Hop,
+    /// Are the pinned files still there?
+    Pins,
     Switcher,
     Apps,
     Files,
@@ -650,6 +652,13 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Pins => {
+                let pins: Vec<String> = self.st.pins().iter().filter(|p| p.contains(":\\")).cloned().collect();
+                if !pins.is_empty() || !self.st.gone.is_empty() {
+                    jobs::check_pins(&self.link, pins);
+                }
+                self.after(Tick::Pins, 60_000);
+            }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
                 self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
@@ -1016,6 +1025,7 @@ impl App {
                 st.taskbar_pins = v.iter().map(|p| p.id.clone()).collect();
                 st.shortcuts = v;
                 self.mend_pins();
+                self.later(Tick::Pins, 1500);
                 self.windows();
             }
             Msg::Name(exe, name) => {
@@ -1103,6 +1113,27 @@ impl App {
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
+            }
+            Msg::Checked(gone, kept) => {
+                let gone: std::collections::HashSet<String> = gone.into_iter().collect();
+                if gone != st.gone {
+                    // What came back may have a picture again.
+                    let mut icons = st.icons.borrow_mut();
+                    st.gone.difference(&gone).for_each(|id| {
+                        icons.remove(id);
+                    });
+                    drop(icons);
+                    st.gone = gone;
+                    self.dirty |= topic::APPS | topic::ICONS;
+                }
+                if !kept.is_empty() {
+                    for id in &mut st.order {
+                        if let Some(k) = kept.iter().find(|k| k.0 == *id) {
+                            id.clone_from(&k.1);
+                        }
+                    }
+                    self.set(|c| kept.iter().for_each(|(old, new)| c.rename_pin(old, new)));
+                }
             }
             Msg::Gone(path) => self.say(tr("This file is not there any more"), &path),
             Msg::ChosenIcon(id, path) => self.set(move |c| {
@@ -2080,6 +2111,9 @@ impl App {
         }
         if was.bar.groups != now.bar.groups || was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
+        }
+        if was.bar.pins != now.bar.pins {
+            self.later(Tick::Pins, 500);
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);

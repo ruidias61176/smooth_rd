@@ -479,6 +479,17 @@ impl Config {
         c.repair();
         c
     }
+    /// A pin goes by another name from now on.
+    pub fn rename_pin(&mut self, old: &str, new: &str) {
+        let b = &mut self.bar;
+        let lists = [&mut b.files, &mut b.hidden_apps].into_iter().chain(b.pins.as_mut()).chain(b.start_pins.as_mut()).chain(b.groups.iter_mut().map(|g| &mut g.apps));
+        for id in lists.flatten().filter(|id| *id == old) {
+            *id = new.into();
+        }
+        if let Some(icon) = b.icons.remove(old) {
+            b.icons.insert(new.into(), icon);
+        }
+    }
     pub fn repair(&mut self) {
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
@@ -516,6 +527,18 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_renamed_pin_stays_where_it_was() {
+        let mut c = Config::default();
+        let v = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        (c.bar.pins, c.bar.files) = (Some(v("a b c")), v("b c"));
+        c.bar.groups = vec![crate::groups::Group { id: 1, name: "x".into(), apps: v("b c") }];
+        c.bar.icons.insert("b".into(), "i.png".into());
+        c.rename_pin("b", "z");
+        c.repair();
+        assert_eq!((c.bar.pins.unwrap(), c.bar.files, c.bar.groups[0].apps.clone()), (v("a z c"), v("z c"), v("z c")));
+        assert_eq!(c.bar.icons.get("z").map(String::as_str), Some("i.png"));
+    }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

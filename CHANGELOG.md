@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.7
+
+### Melhor
+
+- Os atalhos que pões na barra ficam guardados no Smooth, e podes apagar os originais do Ambiente de Trabalho. Ficheiros e pastas
+  continuam no seu lugar e não são copiados.
+- O que já não existe aparece com um sinal de aviso, em vez de uma letra. Se voltar ao lugar, o ícone também volta.
+
 ## 0.5.6
 
 ### Novo

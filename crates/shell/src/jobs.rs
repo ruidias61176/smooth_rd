@@ -72,6 +72,8 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     /// A pinned file that is not there any more.
     Gone(String),
+    /// Which pinned files are not there, and shortcuts that have a copy now: before and after.
+    Checked(Vec<String>, Vec<(String, String)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -327,6 +329,15 @@ pub fn describe(link: &Link, exe: String) {
     thread("name", move || {
         let name = os::wins::describe(&exe);
         link.send(Msg::Name(exe, name));
+    });
+}
+/// See whether pinned files are still there, and keep copies of shortcuts. A drive may be slow to answer.
+pub fn check_pins(link: &Link, pins: Vec<String>) {
+    let link = link.clone();
+    thread("pins", move || {
+        let gone = pins.iter().filter(|p| os::apps::lost(p)).cloned().collect();
+        let kept = pins.into_iter().filter_map(|p| crate::shortcuts::keep(&p).map(|k| (p, k))).collect();
+        link.send(Msg::Checked(gone, kept));
     });
 }
 pub fn recent(link: &Link) {

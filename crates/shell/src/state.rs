@@ -385,6 +385,8 @@ pub struct State {
     /// Window → app id.
     pub owner: HashMap<isize, String>,
     pub names: HashMap<String, String>,
+    /// Pinned files that are not where they were.
+    pub gone: std::collections::HashSet<String>,
     pub active: isize,
     pub attention: HashSet<isize>,
     pub tasks: Vec<Task>,
@@ -489,6 +491,7 @@ impl State {
             wins: vec![],
             owner: Default::default(),
             names: Default::default(),
+            gone: Default::default(),
             active: 0,
             attention: Default::default(),
             agents: None,

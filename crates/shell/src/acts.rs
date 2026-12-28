@@ -71,6 +71,9 @@ impl App {
             Act::Unpin(id) => {
                 let mut v = self.st.pins().to_vec();
                 v.retain(|p| *p != id);
+                if !self.st.cfg.bar.start_pins.as_ref().is_some_and(|s| s.contains(&id)) {
+                    crate::shortcuts::forget(&id);
+                }
                 self.set(|c| c.bar.pins = Some(v));
             }
             Act::StartPin(id, on) => {
@@ -516,7 +519,7 @@ impl App {
         let link = self.link.clone();
         util::thread("launch", move || {
             // Files get moved and renamed, and nothing else would say why nothing happens.
-            if !apps::launch(&id, admin) && smooth_core::tasks::document(&id) && !std::path::Path::new(&id).exists() {
+            if !apps::launch(&id, admin) && id.contains(":\\") && !std::path::Path::new(&id).exists() {
                 link.send(jobs::Msg::Gone(id));
             }
         });
@@ -611,7 +614,8 @@ impl App {
             let real = (!link).then(|| f.clone()).or_else(|| apps::link_target(&f)).unwrap_or_default();
             // A program that is among the apps already goes by its name there.
             let app = self.st.apps.iter().find(|a| real.to_lowercase().ends_with(".exe") && a.target.eq_ignore_ascii_case(&real)).map(|a| a.id.clone());
-            let id = app.unwrap_or(f);
+            // The desktop it comes from may be tidied up.
+            let id = app.or_else(|| crate::shortcuts::keep(&f)).unwrap_or(f);
             apart.retain(|a| *a != id);
             // Without the island this is for the day it appears.
             if to == Island::Files || !self.st.files_apart() && Self::leads_to_file(&id) {

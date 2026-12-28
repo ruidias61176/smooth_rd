@@ -126,7 +126,7 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)]) -> V
         let shortcut = shortcuts.iter().find(|s| s.id == *p);
         let exe = if p.contains(":\\") { p } else { shortcut.map_or("", |s| &s.program) };
         // A document is not the program next to it.
-        let app = if known || document(p) { None } else { match_app("", exe, apps) };
+        let app = if known || document(p) || p.contains(KEPT) { None } else { match_app("", exe, apps) };
         let id = match app {
             Some(i) => apps[i].0,
             None if known || apps.is_empty() => p,
@@ -140,6 +140,9 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)]) -> V
     }
     out
 }
+
+/// Where copies of dropped shortcuts are.
+pub const KEPT: &str = r"\kept-shortcuts\";
 
 /// Does this path lead to something that runs?
 pub fn program(path: &str) -> bool {
@@ -168,6 +171,8 @@ mod tests {
         }
         let pin = vec![r"D:\Tools\docs\foo-manual.pdf".to_string()];
         assert_eq!(mend(&pin, &[], &[("Foo", r"D:\Tools\foo.exe")]), pin);
+        let kept = vec![r"C:\L\Smooth\kept-shortcuts\1\Smooth.lnk".to_string()];
+        assert_eq!(mend(&kept, &[], &[("Smooth", r"C:\L\Smooth\smooth.exe")]), kept);
     }
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
