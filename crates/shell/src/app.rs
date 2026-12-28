@@ -51,6 +51,8 @@ pub enum Tick {
     Unhover,
     /// Has an app come out of the notification area?
     Raise,
+    /// An app has been held over another one for a moment.
+    Join,
     /// Nothing has come of what was started.
     Passing,
     /// Put what was chosen where the user was writing.
@@ -206,6 +208,8 @@ pub struct App {
     starting: Vec<(String, usize, u32)>,
     /// The events the user was reminded of.
     told: Told,
+    /// The button an app is held over.
+    pub over: Option<String>,
     /// An app that is asked to come out of the notification area: id, program, and what was tried.
     pub raising: Option<(String, String, u8)>,
     pub switch_all: Vec<isize>,
@@ -317,6 +321,7 @@ impl App {
             starting: vec![],
             raising: None,
             told: Told::default(),
+            over: None,
             switch_all: vec![],
             pasting: None,
             flight: None,
@@ -583,6 +588,7 @@ impl App {
                 }
             }
             Tick::Raise => self.raise_more(),
+            Tick::Join => self.ready_to_join(),
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
@@ -818,6 +824,7 @@ impl App {
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
+        let id = &smooth_core::groups::button_of(&self.st.cfg.bar.groups, id);
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
             let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
         }
@@ -827,7 +834,8 @@ impl App {
         let had = self.open_windows(id);
         self.starting.retain(|s| s.0 != id);
         // An app that is open already may only come to the front.
-        self.starting.push((id.into(), had, if had > 0 { 2 } else { 8 }));
+        // Nor does the program of a document count as its window.
+        self.starting.push((id.into(), had, if had > 0 || smooth_core::tasks::document(id) { 2 } else { 8 }));
         self.later(Tick::Hop, 0);
     }
     pub fn open_windows(&self, id: &str) -> usize {
@@ -1097,6 +1105,7 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
+            Msg::Gone(path) => self.say(tr("This file is not there any more"), &path),
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
@@ -1296,7 +1305,9 @@ impl App {
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
         st.taskbar_pins = mend(&st.taskbar_pins);
-        self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
+        let mut groups = st.cfg.bar.groups.clone();
+        groups.iter_mut().for_each(|g| g.apps = mend(&g.apps));
+        self.set(|c| (c.bar.pins, c.bar.start_pins, c.bar.groups) = (bar, start, groups));
     }
 
     /// Read the list of windows and match them with apps.
@@ -1319,6 +1330,7 @@ impl App {
             owner.insert(w.hwnd, id);
         }
         let pairs: Vec<(isize, String)> = list.iter().map(|w| (w.hwnd, owner[&w.hwnd].clone())).collect();
+        smooth_core::groups::gather(&mut st.order, &st.cfg.bar.groups);
         let pins = st.pins().to_vec();
         if st.cfg.bar.pins.is_none() && self.pins_were != pins {
             // The taskbar's pins arrive after the first look at the windows, and again with better ids. An arrangement
@@ -1519,7 +1531,7 @@ impl App {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
-            What::Windows(_) => Island::Apps,
+            What::Windows(_) | What::Group(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -1601,6 +1613,10 @@ impl App {
                     }
                     _ => {}
                 }
+            }
+            What::Group(id) => {
+                let name = self.st.group(*id).map_or("", |g| &g.name);
+                self.st.drafts.insert(Field::Group(*id), TextBox::new(name));
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
@@ -2053,7 +2069,10 @@ impl App {
             self.st.github.clear();
             self.later(Tick::Github, 0);
         }
-        if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
+        if matches!(self.panel(), Some(What::Group(id)) if self.st.group(*id).is_none()) {
+            self.close(true);
+        }
+        if was.bar.groups != now.bar.groups || was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
         }
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {

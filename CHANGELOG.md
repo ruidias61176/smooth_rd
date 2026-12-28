@@ -7,6 +7,9 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Novo
 
+- Grupos de aplicações na barra. Segura um ícone por cima de outro até este se iluminar e larga: ficam num só botão, que abre um painel com
+  todas. Podes dar-lhe nome e ícone, e retirar aplicações ou desagrupar com o botão direito.
+- Ficheiros e pastas na barra. Arrasta-os do Explorador para as aplicações e ficam lá fixos.
 - Aviso 10 e 2 minutos antes de cada evento dos calendários, na pílula. Desliga-se em Definições → Avisos → Antes dos eventos.
 - Botão "Entrar" nos eventos com um link do Zoom, Teams, Meet, Webex, Whereby ou Jitsi, no aviso e no calendário. Nos eventos do Moodle, o
   botão "Abrir" leva à página do evento ou ao calendário desse dia.

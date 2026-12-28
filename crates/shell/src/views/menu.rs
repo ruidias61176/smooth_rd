@@ -7,6 +7,7 @@ use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::stash::StashKind;
+use std::rc::Rc;
 
 struct Item {
     glyph: char,
@@ -42,7 +43,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             } else if !open {
                 v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
             }
-            if !game {
+            if !game && !smooth_core::tasks::document(id) {
                 v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
             }
             v.extend(search::place(st, id).map(|(glyph, label, act)| i(glyph, label, act)));
@@ -54,6 +55,15 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
+            if st.cfg.bar.groups.iter().any(|g| g.apps.contains(id)) {
+                let app = id.clone();
+                v.push(i(g::APPS, tr("Take out of the group"), Act::Set(Rc::new(move |c| smooth_core::groups::leave(&mut c.bar.groups, &app)))));
+            } else {
+                // The way in for those who cannot drag.
+                for g in st.cfg.bar.groups.iter().take(4) {
+                    v.push(i(g::APPS, &tr("Add to “{}”").replace("{}", &st.group_name(g)), Act::Join(id.clone(), g.key())));
+                }
+            }
             if open {
                 v.push(None);
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
@@ -63,6 +73,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 }
             }
             v
+        }
+        Menu::Group(id) => {
+            let Some(group) = st.group(*id) else { return vec![] };
+            let (key, id) = (group.key(), *id);
+            let icon = if st.cfg.bar.icons.contains_key(&key) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(key)) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(key)) };
+            let apart = move |c: &mut smooth_core::config::Config| c.bar.groups.retain(|g| g.id != id);
+            vec![i(g::EDIT, tr("Rename"), Act::RenameGroup(id)), icon, None, i(g::APPS, tr("Ungroup"), Act::Set(Rc::new(apart)))]
         }
         Menu::StartApp(id) => {
             let [run, pins, gone] = search::with_app(st, id);

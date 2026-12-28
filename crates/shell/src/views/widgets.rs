@@ -13,6 +13,8 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+/// The name of a group and the space below it.
+const NAME: f32 = 46.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -25,6 +27,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             let cols = n.min(4) as f32;
             let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
             (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
+        }
+        What::Group(id) => {
+            let n = st.group(*id).map_or(1, |g| g.apps.len());
+            (n.clamp(3, 5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0 + NAME).min(max))
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
@@ -58,6 +64,15 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let i = match w {
         What::Weather => return weather(ui, a),
         What::Windows(id) => return app_windows(ui, id),
+        What::Group(id) => {
+            let Some(g) = st.group(*id) else { return };
+            let a = ui.p.area();
+            ui.field(rect(12.0, 12.0, a.w - 24.0, 34.0), Field::Group(*id), tr("Name of the group"), Some(g::EDIT), 13.0);
+            for (n, app) in g.apps.iter().enumerate() {
+                tile(ui, n, NAME, app);
+            }
+            return;
+        }
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
                 preview(ui, w, ui.p.area(), false, None);
@@ -145,19 +160,26 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let tasks = st.tasks_on(ui.ctx.monitor);
             let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
             for (n, t) in rest.iter().enumerate() {
-                let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
-                let name = st.app_name(&t.id);
-                let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
-                s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-                ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
-                ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
-                if !t.windows.is_empty() {
-                    let col = if st.alert(t) { c.warn } else { c.accent };
-                    ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
-                }
+                tile(ui, n, 0.0, &t.id);
             }
         }
         _ => {}
+    }
+}
+
+/// An app or a group in a panel, five in a row.
+fn tile(ui: &mut Ui, n: usize, top: f32, id: &str) {
+    let (st, c) = (ui.st, ui.c);
+    let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + top + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
+    let (name, act, menu, draw) = button(st, id);
+    ui.spot(r, &name, 14.0, act).alt = Act::Open(What::Menu(menu));
+    draw_sprite(ui.p, &c, &draw, rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
+    ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
+    let apps = smooth_core::groups::members(&st.cfg.bar.groups, id);
+    let open: Vec<_> = st.tasks.iter().filter(|t| apps.contains(&t.id) && !t.windows.is_empty()).collect();
+    if !open.is_empty() {
+        let col = if open.iter().any(|t| st.alert(t)) { c.warn } else { c.accent };
+        ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
     }
 }
 

@@ -11,7 +11,7 @@ use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item};
+use smooth_core::layout::drop_index;
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -47,6 +47,8 @@ pub enum Grab {
 const APP_DRAG: f32 = 5.0;
 const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
+/// How near the middle of another app counts as on it.
+const JOIN: f32 = 11.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
@@ -490,6 +492,8 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, win) => {
+                // Nobody let go of it on purpose.
+                self.unjoin();
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id);
                 }
@@ -563,18 +567,50 @@ impl App {
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
         let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
         let Some(from) = centres.iter().position(|c| c.0 == id) else { return };
+        // Right over another one it may want to join it. That one gives way only when the pointer has passed.
+        let over = centres.iter().find(|c| c.0 != id && (c.1 - x).abs() < JOIN).map(|c| c.0.clone());
+        if over != self.over {
+            self.unjoin();
+            if over.is_some() {
+                self.later(Tick::Join, 350);
+            }
+            self.over.clone_from(&over);
+        }
+        if over.is_some() {
+            return;
+        }
         let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
         if to != from {
-            let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
-            if let (Some(a), Some(b)) = (place(&self.st, &id), place(&self.st, &centres[to].0)) {
-                move_item(&mut self.st.order, a, b);
-                self.windows();
-            }
+            smooth_core::groups::shift(&mut self.st.order, &self.st.cfg.bar.groups, &id, &centres[to].0);
+            // Nothing about the windows has changed when only the group moves.
+            self.dirty |= topic::APPS;
+            self.windows();
         }
     }
-    fn drop_app(&mut self, n: usize, _id: &str) {
+    /// It was held there long enough to mean it.
+    pub fn ready_to_join(&mut self) {
+        if let (Grab::App(..), Some(key)) = (&self.grab, self.over.clone()) {
+            self.poke(&key, Poke::Down);
+            self.st.joining = Some(key);
+            self.dirty |= topic::APPS;
+        }
+    }
+    fn unjoin(&mut self) {
+        self.cancel(Tick::Join);
+        self.over = None;
+        if let Some(key) = self.st.joining.take() {
+            self.poke(&key, Poke::Up);
+            self.dirty |= topic::APPS;
+        }
+    }
+    fn drop_app(&mut self, n: usize, id: &str) {
+        let join = self.st.joining.clone();
+        self.unjoin();
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| s.page.held = None);
         self.dirty |= topic::APPS;
+        if let Some(to) = join {
+            return self.join(id, &to);
+        }
         let pins: Vec<String> = self.st.order.iter().filter(|o| self.st.pins().contains(o)).cloned().collect();
         if pins != self.st.pins() {
             self.set(|c| c.bar.pins = Some(pins));
@@ -986,7 +1022,13 @@ impl App {
                 // Counted along the bar of the main screen, whatever the others show.
                 let at = At { monitor: self.st.main, ..self.keyboard() };
                 if let Some(id) = self.st.tasks_on(at.monitor).get(n).map(|t| t.id.clone()) {
-                    self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at);
+                    match smooth_core::groups::find(&self.st.cfg.bar.groups, &id).map(|g| g.id) {
+                        Some(g) => {
+                            let from = self.button_place(at.monitor, &id).unwrap_or(at.from);
+                            self.act(Act::Toggle(What::Group(g)), At { from, ..at })
+                        }
+                        None => self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at),
+                    }
                 }
             }
             Key::VolumeUp => self.volume(2),
@@ -1122,6 +1164,8 @@ impl App {
             Some((x, y)) => {
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].point(x, y);
+                let hit = self.screens[n].hit(&self.st, x, y);
+                self.pinning(matches!(hit, Some((Slot::Bar(Island::Apps), _))));
                 let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
                 if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
                     (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
@@ -1131,12 +1175,24 @@ impl App {
                 }
                 self.cancel(Tick::Unhover);
             }
-            None => self.after(Tick::Unhover, 350),
+            None => {
+                self.pinning(false);
+                self.after(Tick::Unhover, 350)
+            }
+        }
+    }
+    fn pinning(&mut self, on: bool) {
+        if std::mem::replace(&mut self.st.pinning, on) != on {
+            self.dirty |= topic::APPS;
         }
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
-        if !files.is_empty() {
+        let on_apps = self.st.pinning;
+        self.pinning(false);
+        if !files.is_empty() && on_apps {
+            self.pin_files(files);
+        } else if !files.is_empty() {
             self.keep(StashKind::Files(files));
         } else if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
             self.keep(StashKind::Text(t));

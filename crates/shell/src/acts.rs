@@ -42,14 +42,14 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_)).then_some(at.from);
+                let from = matches!(w, What::Windows(_) | What::Group(_)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Group(_))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -91,6 +91,12 @@ impl App {
                 }
             }
             Act::HideApp(id) => self.set(|c| c.bar.hidden_apps.push(id)),
+            Act::Join(a, b) => self.join(&a, &b),
+            Act::RenameGroup(id) => {
+                let from = self.button_place(at.monitor, &format!("group:{id}")).unwrap_or(at.from);
+                self.open(What::Group(id), Some(at.monitor), Some(from));
+                self.set_field(Some(Field::Group(id)));
+            }
             Act::ChooseIcon(id) => {
                 self.close(false);
                 jobs::choose_icon(&self.link, id);
@@ -501,8 +507,59 @@ impl App {
         self.expect();
         self.close(false);
         self.starts(&id);
+        let link = self.link.clone();
         util::thread("launch", move || {
-            apps::launch(&id, admin);
+            // Files get moved and renamed, and nothing else would say why nothing happens.
+            if !apps::launch(&id, admin) && smooth_core::tasks::document(&id) && !std::path::Path::new(&id).exists() {
+                link.send(jobs::Msg::Gone(id));
+            }
+        });
+    }
+    /// One button for both of them from now on.
+    pub fn join(&mut self, from: &str, to: &str) {
+        use smooth_core::groups;
+        let mut all = self.st.cfg.bar.groups.clone();
+        let mut order = self.st.order.clone();
+        // It goes to where the other one is.
+        groups::shift(&mut order, &all, from, to);
+        groups::join(&mut all, from, to);
+        groups::gather(&mut order, &all);
+        // Whoever is in a group stays there when it is closed.
+        let pins: Vec<String> = order.iter().filter(|o| self.st.pins().contains(o) || all.iter().any(|g| g.apps.contains(o))).cloned().collect();
+        self.st.order = order;
+        self.set(|c| (c.bar.pins, c.bar.groups) = (Some(pins), all));
+    }
+    /// Where a button is on the bar of a screen.
+    pub fn button_place(&self, monitor: isize, key: &str) -> Option<Rect> {
+        let bar = self.screens.iter().find(|s| s.m.id == monitor)?.surface(Slot::Bar(smooth_core::config::Island::Apps))?;
+        let spot = bar.page.out.spots.iter().find(|s| s.drag.as_deref() == Some(key))?;
+        Some(spot.r.offset(bar.rect.x, bar.rect.y))
+    }
+    /// Files and folders dropped on the apps stay there.
+    pub fn pin_files(&mut self, files: Vec<String>) {
+        let mut pins = self.st.pins().to_vec();
+        let mut refused = false;
+        for f in files {
+            // Only what has a drive can be started by its path.
+            if f.get(1..3) != Some(":\\") {
+                refused = true;
+                continue;
+            }
+            let link = f.to_lowercase().ends_with(".lnk");
+            let real = (!link).then(|| f.clone()).or_else(|| apps::link_target(&f)).unwrap_or_default();
+            // A program that is among the apps already goes by its name there.
+            let app = self.st.apps.iter().find(|a| real.to_lowercase().ends_with(".exe") && a.target.eq_ignore_ascii_case(&real)).map(|a| a.id.clone());
+            let id = app.unwrap_or(f);
+            if !pins.contains(&id) {
+                pins.push(id);
+            }
+        }
+        if refused {
+            self.say(tr("This cannot be pinned"), tr("Only files on a drive with a letter"));
+        }
+        self.set(|c| {
+            c.bar.hidden_apps.retain(|h| !pins.contains(h));
+            c.bar.pins = Some(pins)
         });
     }
     fn timer(&mut self, secs: i64, focus: bool) {
@@ -630,7 +687,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github | Field::Shots => self.set_field(None),
+            Field::Name | Field::Font | Field::Github | Field::Shots | Field::Group(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -640,6 +697,7 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::Group(id) => self.set(|c| c.bar.groups.iter_mut().filter(|g| g.id == id).for_each(|g| g.name = t.clone())),
             Field::Shots => self.set(|c| c.shots.prefix = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.

@@ -452,9 +452,31 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
+/// A button of the app island: what it is called, what it does, its menu and its picture.
+pub fn button(st: &State, id: &str) -> (String, Act, Menu, Drawn) {
+    let picture = |id: &str, name: String| match st.icon(st.cfg.bar.icons.get(id).map_or(id, |i| i)) {
+        Some(b) => Drawn::Icon(b, 1.0),
+        None => Drawn::Letter(name),
+    };
+    let Some(g) = smooth_core::groups::find(&st.cfg.bar.groups, id) else {
+        let name = st.app_name(id);
+        return (name.clone(), Act::App(id.into()), Menu::App(id.into()), picture(id, name));
+    };
+    let name = st.group_name(g);
+    // It can have a picture of its own.
+    let draw = if st.cfg.bar.icons.contains_key(id) { picture(id, name.clone()) } else { Drawn::Group(g.apps.iter().take(4).map(|a| picture(a, st.app_name(a))).collect()) };
+    (name, Act::Toggle(What::Group(g.id)), Menu::Group(g.id), draw)
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
+    if let Some(ui) = f.ui.as_mut().filter(|_| st.pinning) {
+        // This is where files can be dropped.
+        let a = ui.p.area();
+        ui.p.fill(a, a.h / 2.0, c.accent.alpha(0.16));
+        ui.p.stroke(a.inset(1.0, 1.0), a.h / 2.0 - 1.0, 1.5, c.accent);
+    }
     f.gap(5.0);
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
@@ -467,21 +489,20 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let n = tasks.len().min(ctx.apps);
     for t in &tasks[..n] {
         f.add(SLOT, |ui, r| {
-            let name = st.app_name(&t.id);
+            let (name, act, menu, draw) = button(st, &t.id);
+            if st.joining.as_ref() == Some(&t.id) {
+                ui.p.fill(r.center(40.0, 36.0), 12.0, c.accent.alpha(0.3));
+                ui.p.stroke(r.center(40.0, 36.0), 12.0, 1.5, c.accent);
+            }
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
             let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows", ["okno", "okna", "okien"])) };
-            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
-            s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-            s.tip = Some(name.clone());
+            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, act);
+            s.alt = Act::Open(What::Menu(menu));
+            s.tip = Some(name);
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
-            let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
-            let draw = match ui.st.icon(key) {
-                Some(b) => Drawn::Icon(b, 1.0),
-                None => Drawn::Letter(name),
-            };
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if !t.windows.is_empty() {
                 let w = if on {

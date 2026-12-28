@@ -6,6 +6,7 @@ use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
+use smooth_core::groups::{self, Group};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
@@ -39,7 +40,9 @@ pub enum What {
     Weather,
     /// The windows of one app.
     Windows(String),
-    /// One of them, taken from there by the pointer.
+    /// The apps that share a button.
+    Group(u32),
+    /// A window, taken from its app by the pointer.
     Carried(isize),
     Menu(Menu),
     Tip(String),
@@ -60,6 +63,7 @@ pub enum Quick {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
+    Group(u32),
     StartApp(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
@@ -117,6 +121,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The name of a group on the bar.
+    Group(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -158,6 +164,9 @@ pub enum Act {
     StartPin(String, bool),
     Uninstall(String),
     HideApp(String),
+    /// Put the first into one group with the second.
+    Join(String, String),
+    RenameGroup(u32),
     ChooseIcon(String),
     ResetIcon(String),
     CloseApp(String),
@@ -420,6 +429,10 @@ pub struct State {
     pub found: crate::jobs::Found,
     /// Another program has the keys for screenshots.
     pub shot_keys_taken: bool,
+    /// The button on the bar that what is being dragged would join.
+    pub joining: Option<String>,
+    /// Files are being dragged over the apps.
+    pub pinning: bool,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
@@ -508,6 +521,8 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             shot_keys_taken: false,
+            joining: None,
+            pinning: false,
             github: vec![],
             update: Update::default(),
             wallpaper: None,
@@ -590,12 +605,24 @@ impl State {
         let b = &self.cfg.bar;
         b.all_screens && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
     }
+    pub fn group(&self, id: u32) -> Option<&Group> {
+        self.cfg.bar.groups.iter().find(|g| g.id == id)
+    }
+    /// Its name, or those of its apps.
+    pub fn group_name(&self, g: &Group) -> String {
+        if g.name.is_empty() {
+            g.apps.iter().map(|a| self.app_name(a)).collect::<Vec<_>>().join(", ")
+        } else {
+            g.name.clone()
+        }
+    }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
         if !self.own_only(monitor) {
-            return self.tasks.clone();
+            return groups::fold(&self.tasks, &self.cfg.bar.groups);
         }
-        smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
+        let own = smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor));
+        groups::fold(&own, &self.cfg.bar.groups)
     }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {

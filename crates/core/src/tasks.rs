@@ -125,7 +125,8 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)]) -> V
         let known = apps.iter().any(|a| a.0 == p);
         let shortcut = shortcuts.iter().find(|s| s.id == *p);
         let exe = if p.contains(":\\") { p } else { shortcut.map_or("", |s| &s.program) };
-        let app = if known { None } else { match_app("", exe, apps) };
+        // A document is not the program next to it.
+        let app = if known || document(p) { None } else { match_app("", exe, apps) };
         let id = match app {
             Some(i) => apps[i].0,
             None if known || apps.is_empty() => p,
@@ -140,6 +141,12 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)]) -> V
     out
 }
 
+/// A pin that is a file or a folder, not a program or a shortcut to one.
+pub fn document(id: &str) -> bool {
+    let ext = id.rsplit('\\').next().and_then(|n| n.rsplit_once('.')).map_or("", |x| x.1);
+    id.contains(":\\") && !["exe", "lnk", "appref-ms", "com", "bat", "cmd"].iter().any(|e| ext.eq_ignore_ascii_case(e))
+}
+
 /// A window that names itself like a shortcut on the taskbar belongs to that one: it is how the profiles of a browser
 /// stay apart. Apps in the list keep their own names.
 pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &str)]) -> Option<&'a str> {
@@ -150,6 +157,14 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn documents_stay_what_they_are() {
+        for (id, is) in [(r"C:\a\Plan.docx", true), (r"D:\Work\2026.1", true), (r"C:\Work", true), (r"C:\a\b.EXE", false), (r"C:\a\b.lnk", false), ("MSEdge", false)] {
+            assert_eq!(document(id), is, "{id}");
+        }
+        let pin = vec![r"D:\Tools\docs\foo-manual.pdf".to_string()];
+        assert_eq!(mend(&pin, &[], &[("Foo", r"D:\Tools\foo.exe")]), pin);
+    }
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
     }

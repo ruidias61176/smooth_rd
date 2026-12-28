@@ -140,6 +140,8 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start.
     Mark,
+    /// The first few apps of a group.
+    Group(Vec<Drawn>),
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -148,6 +150,7 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Group(a), Drawn::Group(b)) => a == b,
             _ => false,
         }
     }
@@ -392,6 +395,16 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Group(v) => {
+            p.fill(r, r.h * 0.26, c.text.alpha(0.16));
+            let (pad, gap) = (r.h * 0.1, r.h * 0.06);
+            let s = (r.h - 2.0 * pad - gap) / 2.0;
+            // Two are side by side in the middle.
+            let top = if v.len() < 3 { (r.h - s) / 2.0 } else { pad };
+            for (i, d) in v.iter().take(4).enumerate() {
+                draw_sprite(p, c, d, rect(r.x + pad + (i % 2) as f32 * (s + gap), r.y + top + (i / 2) as f32 * (s + gap), s, s));
+            }
+        }
         // Its corners reach further than those of the icons beside it, so it is a little smaller.
         Drawn::Mark => draw_mark(p, c, r.center(r.w.min(r.h) * 0.8, r.w.min(r.h) * 0.8)),
     }

@@ -197,6 +197,8 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// Apps that share a button.
+    pub groups: Vec<crate::groups::Group>,
 }
 
 impl Bar {
@@ -365,6 +367,7 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            groups: vec![],
         }
     }
 }
@@ -467,6 +470,7 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        crate::groups::repair(&mut self.bar.groups, self.bar.pins.as_deref());
         self.shots.prefix = crate::shots::clean_prefix(&self.shots.prefix);
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
