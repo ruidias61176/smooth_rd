@@ -2,8 +2,8 @@
 //! on a pixel.
 
 /// How many lines and spaces fit side by side. Small ones have fewer turns, or nothing could be told apart.
-pub fn cells(pixels: f32) -> u8 {
-    if pixels >= 48.0 {
+pub fn cells(size: f32) -> u8 {
+    if size >= 48.0 {
         12
     } else {
         8

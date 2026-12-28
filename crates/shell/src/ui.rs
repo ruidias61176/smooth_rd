@@ -400,7 +400,8 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
 /// The mark of the app, in the colour of the user.
 pub fn draw_mark(p: &Painter, c: &Palette, r: Rect) {
     let k = p.scale;
-    let n = smooth_core::mark::cells(r.w * k);
+    // Not counted in pixels: the bar is drawn finer than it is shown, and its lines would become too thin.
+    let n = smooth_core::mark::cells(r.w);
     // A line is a whole number of pixels wide.
     let u = (r.w * k / n as f32).floor().max(1.0) / k;
     let r = r.center(u * n as f32, u * n as f32);
