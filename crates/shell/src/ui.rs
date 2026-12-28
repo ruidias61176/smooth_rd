@@ -131,6 +131,8 @@ pub struct Sprite {
     pub draw: Drawn,
     /// Grows when the pointer comes near.
     pub magnify: bool,
+    /// It is on the island of files, which has a lens of its own.
+    pub file: bool,
 }
 #[derive(Clone)]
 pub enum Drawn {
@@ -187,6 +189,8 @@ pub struct Ui<'a, 'p> {
 pub struct Ctx {
     /// How many app buttons fit in the bar.
     pub apps: usize,
+    /// And how many of files.
+    pub files: usize,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,

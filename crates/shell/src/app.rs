@@ -823,7 +823,9 @@ impl App {
     pub fn poke(&mut self, id: &str, p: Poke) {
         let id = &smooth_core::groups::button_of(&self.st.cfg.bar.groups, id);
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
-            let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
+            for i in [Island::Apps, Island::Files] {
+                let _ = s.with(&self.st, self.motion, Slot::Bar(i), |cx, s| s.page.poke(cx, id, p));
+            }
         }
     }
     /// The icon hops until the app has a new window, or it takes too long.
@@ -1304,7 +1306,8 @@ impl App {
         st.taskbar_pins = mend(&st.taskbar_pins);
         let mut groups = st.cfg.bar.groups.clone();
         groups.iter_mut().for_each(|g| g.apps = mend(&g.apps));
-        self.set(|c| (c.bar.pins, c.bar.start_pins, c.bar.groups) = (bar, start, groups));
+        let files = mend(&st.cfg.bar.files);
+        self.set(|c| (c.bar.pins, c.bar.start_pins, c.bar.groups, c.bar.files) = (bar, start, groups, files));
     }
 
     /// Read the list of windows and match them with apps.

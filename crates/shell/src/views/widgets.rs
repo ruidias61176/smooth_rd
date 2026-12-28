@@ -40,8 +40,9 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
-            Island::Apps => {
-                let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
+            Island::Apps | Island::Files => {
+                let shown = if *i == Island::Files { ctx.files } else { ctx.apps };
+                let n = st.buttons_on(*i, ctx.monitor).len().saturating_sub(shown).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
             }
             _ => (300.0, 200.0),
@@ -156,9 +157,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.button(foot, None, tr("Personalisation"), Kind::Normal, Act::Url("ms-settings:personalization-background".into()));
             ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
         }
-        Island::Apps => {
-            let tasks = st.tasks_on(ui.ctx.monitor);
-            let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
+        Island::Apps | Island::Files => {
+            let file = i == Island::Files;
+            let tasks = st.buttons_on(i, ui.ctx.monitor);
+            let rest = &tasks[if file { ui.ctx.files } else { ui.ctx.apps }.min(tasks.len())..];
             for (n, t) in rest.iter().enumerate() {
                 tile(ui, n, 0.0, &t.id);
             }
@@ -625,7 +627,7 @@ mod tests {
     #[test]
     fn preview_reserves_one_row_per_app_and_respects_screen_height() {
         let mut st = example();
-        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1 };
+        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, files: 0 };
         let what = What::Windows("Player".into());
         let height = size(&st, ctx, &what).1;
         st.cfg.home.media = false;

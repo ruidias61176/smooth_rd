@@ -14,6 +14,7 @@ use smooth_core::{rect, Rect};
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
+pub const MOST_FILES: usize = 12;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -142,7 +143,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Status | Island::Apps | Island::Files | Island::Tray => None,
     }
 }
 
@@ -267,7 +268,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let day = Date::of(st.now);
     match i {
         Island::Pill => return pill(f, st),
-        Island::Apps => return apps(f, st, ctx),
+        Island::Apps | Island::Files => return apps(f, st, ctx, i),
         Island::Tray => return tray(f, st, ctx),
         Island::Status => {
             f.gap(6.0);
@@ -473,25 +474,34 @@ pub fn button(st: &State, id: &str) -> (String, Act, Menu, Drawn) {
     (name, Act::Toggle(What::Group(g.id)), Menu::Group(g.id), draw)
 }
 
-fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
+fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
-    if let Some(ui) = f.ui.as_mut().filter(|_| st.pinning) {
-        // This is where files can be dropped.
+    let file = i == Island::Files;
+    if let Some(ui) = f.ui.as_mut().filter(|_| st.pinning == Some(i)) {
+        // This is where it can be dropped.
         let a = ui.p.area();
         ui.p.fill(a, a.h / 2.0, c.accent.alpha(0.16));
         ui.p.stroke(a.inset(1.0, 1.0), a.h / 2.0 - 1.0, 1.5, c.accent);
     }
     f.gap(5.0);
-    f.add(SLOT, |ui, r| {
-        let a = r.center(36.0, 32.0);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true });
-        let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
-        s.alt = Act::Open(What::Menu(Menu::Power));
-        s.pic = Some(START.into());
-    });
-    let tasks = st.tasks_on(ctx.monitor);
-    let n = tasks.len().min(ctx.apps);
+    if !file {
+        f.add(SLOT, |ui, r| {
+            let a = r.center(36.0, 32.0);
+            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true, file });
+            let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
+            s.alt = Act::Open(What::Menu(Menu::Power));
+            s.pic = Some(START.into());
+        });
+    }
+    let tasks = st.buttons_on(i, ctx.monitor);
+    let n = tasks.len().min(if file { ctx.files } else { ctx.apps });
+    if file && tasks.is_empty() {
+        f.add(SLOT, |ui, r| {
+            ui.p.icon(g::FOLDER, r, 16.0, c.dim);
+            ui.spot(r.center(36.0, 32.0), tr("Files"), 11.0, Act::None).tip = Some(tr("Drag files and folders here").into());
+        });
+    }
     for t in &tasks[..n] {
         f.add(SLOT, |ui, r| {
             let (name, act, menu, draw) = button(st, &t.id);
@@ -508,7 +518,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
-            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
+            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true, file });
             if !t.windows.is_empty() {
                 let w = if on {
                     16.0
@@ -524,7 +534,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false, file });
             }
         });
     }
@@ -532,7 +542,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(r.center(36.0, 32.0), tr("More apps"), 11.0, Act::Toggle(What::Widget(Island::Apps)));
+            ui.spot(r.center(36.0, 32.0), if file { tr("More files") } else { tr("More apps") }, 11.0, Act::Toggle(What::Widget(i)));
         });
     }
     f.gap(5.0);

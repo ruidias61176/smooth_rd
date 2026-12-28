@@ -3,6 +3,7 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
@@ -64,6 +65,9 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                     v.push(i(g::APPS, &tr("Add to “{}”").replace("{}", &st.group_name(g)), Act::Join(id.clone(), g.key())));
                 }
             }
+            if !st.cfg.bar.groups.iter().any(|g| g.apps.contains(id)) {
+                v.extend(other_island(st, id));
+            }
             if open {
                 v.push(None);
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
@@ -79,7 +83,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let (key, id) = (group.key(), *id);
             let icon = if st.cfg.bar.icons.contains_key(&key) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(key)) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(key)) };
             let apart = move |c: &mut smooth_core::config::Config| c.bar.groups.retain(|g| g.id != id);
-            vec![i(g::EDIT, tr("Rename"), Act::RenameGroup(id)), icon, None, i(g::APPS, tr("Ungroup"), Act::Set(Rc::new(apart)))]
+            let mut v = vec![i(g::EDIT, tr("Rename"), Act::RenameGroup(id)), icon];
+            v.extend(other_island(st, &group.key()));
+            v.extend([None, i(g::APPS, tr("Ungroup"), Act::Set(Rc::new(apart)))]);
+            v
         }
         Menu::StartApp(id) => {
             let [run, pins, gone] = search::with_app(st, id);
@@ -161,6 +168,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
     }
+}
+
+/// The way to the other of the two islands with buttons, for those who cannot drag.
+fn other_island(st: &State, key: &str) -> Option<Option<Item>> {
+    let bar = &st.cfg.bar;
+    let (label, to) = if smooth_core::groups::is_file(&bar.groups, &bar.files, key) { (tr("Move to the apps"), Island::Apps) } else { (tr("Move to the files"), Island::Files) };
+    st.files_apart().then(|| Some(Item { glyph: g::FOLDER, label: label.into(), act: Act::MoveTo(key.into(), to), bad: false }))
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {

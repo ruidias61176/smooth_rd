@@ -29,6 +29,11 @@ pub fn members(groups: &[Group], key: &str) -> Vec<String> {
     find(groups, key).map_or(vec![key.into()], |g| g.apps.clone())
 }
 
+/// Whether a button belongs on the island of files. A group does when all of it does.
+pub fn is_file(groups: &[Group], files: &[String], key: &str) -> bool {
+    members(groups, key).iter().all(|m| files.contains(m))
+}
+
 /// One task for each group, where its first app is.
 pub fn fold(tasks: &[Task], groups: &[Group]) -> Vec<Task> {
     let mut out: Vec<Task> = vec![];
@@ -138,6 +143,12 @@ mod tests {
         let mut o = v("a b d c");
         gather(&mut o, &groups);
         assert_eq!(o, v("a b c d"));
+    }
+    #[test]
+    fn mixed_groups_stay_with_the_apps() {
+        let (groups, files) = ([g(1, "a b"), g(2, "c d")], v("a b c x"));
+        let on = |k: &str| is_file(&groups, &files, k);
+        assert_eq!((on("group:1"), on("group:2"), on("x"), on("y")), (true, false, true, false));
     }
     #[test]
     fn what_makes_no_sense_goes() {

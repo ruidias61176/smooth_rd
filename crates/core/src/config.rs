@@ -109,11 +109,30 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    /// Files and folders, apart from the apps.
+    Files,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray];
+    pub const ALL: &'static [Island] = &[
+        Island::Status,
+        Island::Pill,
+        Island::Apps,
+        Island::Memory,
+        Island::Cpu,
+        Island::Disk,
+        Island::Network,
+        Island::Ai,
+        Island::Github,
+        Island::ScreenTime,
+        Island::Wallpaper,
+        Island::Tray,
+        Island::Files,
+    ];
+    /// The two that hold buttons which can be moved about.
+    pub fn holds_buttons(self) -> bool {
+        matches!(self, Island::Apps | Island::Files)
+    }
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -199,6 +218,8 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
     /// Apps that share a button.
     pub groups: Vec<crate::groups::Group>,
+    /// The pins that belong on the island of files, when there is one.
+    pub files: Vec<String>,
 }
 
 impl Bar {
@@ -368,6 +389,7 @@ impl Default for Bar {
             start_pins: None,
             tray_pins: vec![],
             groups: vec![],
+            files: vec![],
         }
     }
 }
@@ -471,6 +493,8 @@ impl Config {
             self.look.accent.clear();
         }
         crate::groups::repair(&mut self.bar.groups, self.bar.pins.as_deref());
+        let (pins, mut once) = (self.bar.pins.as_deref().unwrap_or_default(), std::collections::HashSet::new());
+        self.bar.files.retain(|f| pins.contains(f) && once.insert(f.clone()));
         self.shots.prefix = crate::shots::clean_prefix(&self.shots.prefix);
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);

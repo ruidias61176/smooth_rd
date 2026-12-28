@@ -18,6 +18,8 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+    // More than these are behind a button.
+    ctx.files = st.buttons_on(Island::Files, ctx.monitor).len().min(bar::MOST_FILES);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
@@ -32,7 +34,13 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+        let Some(out) = items.iter().filter(|i| !i.kind.fixed() && i.kind != Island::Files).max_by_key(|i| far(i)).map(|i| i.kind) else {
+            // Then the files move together.
+            let Some(files) = items.iter_mut().find(|i| i.kind == Island::Files).filter(|_| ctx.files > 0) else { break };
+            ctx.files -= 1;
+            files.w = bar::size(st, sh, *ctx, Island::Files).0;
+            continue;
+        };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
@@ -101,10 +109,32 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
-        (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, files: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn files_have_an_island_of_their_own() {
+        let sh = shared();
+        let run = |w: f32, files: usize, apart: bool| {
+            let (mut ctx, mut st) = screen(w, 900.0);
+            let id = |i: usize| format!(r"C:\Work\{i}.docx");
+            st.tasks = (0..files + 5).map(|i| smooth_core::tasks::Task { id: if i < files { id(i) } else { format!("app{i}") }, windows: vec![], pinned: true }).collect();
+            st.cfg.bar.files = (0..files).map(id).collect();
+            if apart {
+                st.cfg.bar.order.push(Island::Files);
+            }
+            let placed = islands(&st, &sh, &mut ctx, None);
+            assert!(placed.iter().all(|p| p.1.x >= 0.0 && p.1.right() <= w), "{w} {files} {placed:?}");
+            (placed.iter().any(|p| p.0 == Island::Files), ctx.files, ctx.apps, st.tasks_on(0).len())
+        };
+        assert_eq!(run(2560.0, 4, false).3, 9, "all together without it");
+        assert_eq!(run(2560.0, 4, true), (true, 4, 5, 5));
+        assert_eq!(run(2560.0, 0, true), (true, 0, 5, 5), "empty, but there to drop things on");
+        assert_eq!(run(2560.0, 40, true).1, bar::MOST_FILES);
+        let (there, files, ..) = run(1000.0, 10, true);
+        assert!(there && files < 10, "on a small screen it gives way but stays");
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {

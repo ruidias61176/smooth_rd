@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.5.6
+
+### Novo
+
+- Uma ilha só para ficheiros e pastas, separada das aplicações. Liga-se em Definições → Barra → Ficheiros, e o que já estava fixo passa
+  para lá. Arrasta ficheiros do Explorador para a ilha, ou ícones e grupos de uma ilha para a outra.
+
 ## 0.5.5
 
 ### Novo

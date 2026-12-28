@@ -141,10 +141,14 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)]) -> V
     out
 }
 
-/// A pin that is a file or a folder, not a program or a shortcut to one.
+/// Does this path lead to something that runs?
+pub fn program(path: &str) -> bool {
+    let ext = path.rsplit('\\').next().and_then(|n| n.rsplit_once('.')).map_or("", |x| x.1);
+    ["exe", "appref-ms", "com", "bat", "cmd"].iter().any(|e| ext.eq_ignore_ascii_case(e))
+}
+/// A pin that is a file or a folder, not a program or a shortcut.
 pub fn document(id: &str) -> bool {
-    let ext = id.rsplit('\\').next().and_then(|n| n.rsplit_once('.')).map_or("", |x| x.1);
-    id.contains(":\\") && !["exe", "lnk", "appref-ms", "com", "bat", "cmd"].iter().any(|e| ext.eq_ignore_ascii_case(e))
+    id.contains(":\\") && !program(id) && !id.to_ascii_lowercase().ends_with(".lnk")
 }
 
 /// A window that names itself like a shortcut on the taskbar belongs to that one: it is how the profiles of a browser

@@ -168,6 +168,10 @@ pub enum Act {
     /// Put the first into one group with the second.
     Join(String, String),
     RenameGroup(u32),
+    /// Take a button to one of the two islands that have them.
+    MoveTo(String, Island),
+    /// Give files an island of their own, or not.
+    FilesApart(bool),
     ChooseIcon(String),
     ResetIcon(String),
     CloseApp(String),
@@ -438,8 +442,8 @@ pub struct State {
     pub told: Told,
     /// The pill draws attention to an event until the pointer has been there.
     pub calling: bool,
-    /// Files are being dragged over the apps.
-    pub pinning: bool,
+    /// The island that would take what is being dragged over it.
+    pub pinning: Option<Island>,
     pub github: Vec<(Date, u8, u32)>,
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
@@ -531,7 +535,7 @@ impl State {
             joining: None,
             told: Told::default(),
             calling: false,
-            pinning: false,
+            pinning: None,
             github: vec![],
             update: Update::default(),
             wallpaper: None,
@@ -625,8 +629,21 @@ impl State {
             g.name.clone()
         }
     }
+    /// Whether files have an island of their own.
+    pub fn files_apart(&self) -> bool {
+        self.cfg.bar.order.contains(&Island::Files)
+    }
+    /// The buttons of one of the two islands that have them, on one screen.
+    pub fn buttons_on(&self, i: Island, monitor: isize) -> Vec<Task> {
+        let apart = self.files_apart();
+        let file = |t: &Task| apart && groups::is_file(&self.cfg.bar.groups, &self.cfg.bar.files, &t.id);
+        self.all_on(monitor).into_iter().filter(|t| file(t) == (i == Island::Files)).collect()
+    }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
+        self.buttons_on(Island::Apps, monitor)
+    }
+    fn all_on(&self, monitor: isize) -> Vec<Task> {
         if !self.own_only(monitor) {
             return groups::fold(&self.tasks, &self.cfg.bar.groups);
         }

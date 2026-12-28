@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -49,7 +50,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Group(_))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(Island::Apps | Island::Files) | What::Group(_))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -92,6 +93,8 @@ impl App {
             }
             Act::HideApp(id) => self.set(|c| c.bar.hidden_apps.push(id)),
             Act::Join(a, b) => self.join(&a, &b),
+            Act::MoveTo(key, i) => self.move_to(&key, i),
+            Act::FilesApart(on) => self.files_apart(on),
             Act::RenameGroup(id) => {
                 let from = self.button_place(at.monitor, &format!("group:{id}")).unwrap_or(at.from);
                 self.open(What::Group(id), Some(at.monitor), Some(from));
@@ -538,17 +541,65 @@ impl App {
         // Whoever is in a group stays there when it is closed.
         let pins: Vec<String> = order.iter().filter(|o| self.st.pins().contains(o) || all.iter().any(|g| g.apps.contains(o))).cloned().collect();
         self.st.order = order;
-        self.set(|c| (c.bar.pins, c.bar.groups) = (Some(pins), all));
+        // And to the island the other one is on.
+        let (old, mut files) = (&self.st.cfg.bar, self.st.cfg.bar.files.clone());
+        let new = groups::members(&old.groups, from);
+        let file = groups::is_file(&old.groups, &files, to);
+        files.retain(|f| !new.contains(f));
+        if file {
+            files.extend(new);
+        }
+        self.set(|c| (c.bar.pins, c.bar.groups, c.bar.files) = (Some(pins), all, files));
+    }
+    /// Take a button to the island of files or to the apps.
+    pub fn move_to(&mut self, key: &str, i: Island) {
+        let moved = smooth_core::groups::members(&self.st.cfg.bar.groups, key);
+        let mut pins = self.st.pins().to_vec();
+        if i == Island::Files {
+            // Only what is pinned has a place there.
+            pins.extend(moved.iter().filter(|m| !self.st.pins().contains(m)).cloned());
+        }
+        self.set(|c| {
+            c.bar.pins = Some(pins);
+            c.bar.files.retain(|f| !moved.contains(f));
+            if i == Island::Files {
+                c.bar.files.extend(moved);
+            }
+        });
+    }
+    /// Is this pin a file or a folder, or a shortcut to one?
+    fn leads_to_file(id: &str) -> bool {
+        use smooth_core::tasks::{document, program};
+        document(id) || id.contains(":\\") && id.to_lowercase().ends_with(".lnk") && apps::link_target(id).is_some_and(|t| !program(&t))
+    }
+    fn files_apart(&mut self, on: bool) {
+        let mut files = self.st.cfg.bar.files.clone();
+        if on && files.is_empty() {
+            files = self.st.pins().iter().filter(|p| Self::leads_to_file(p)).cloned().collect();
+        }
+        let pins = self.st.pins().to_vec();
+        self.set(|c| {
+            c.bar.order.retain(|i| *i != Island::Files);
+            if on {
+                let at = c.bar.order.iter().position(|i| *i == Island::Apps).map_or(c.bar.order.len(), |i| i + 1);
+                c.bar.order.insert(at, Island::Files);
+                (c.bar.pins, c.bar.files) = (Some(pins), files);
+            }
+        });
     }
     /// Where a button is on the bar of a screen.
     pub fn button_place(&self, monitor: isize, key: &str) -> Option<Rect> {
-        let bar = self.screens.iter().find(|s| s.m.id == monitor)?.surface(Slot::Bar(smooth_core::config::Island::Apps))?;
-        let spot = bar.page.out.spots.iter().find(|s| s.drag.as_deref() == Some(key))?;
-        Some(spot.r.offset(bar.rect.x, bar.rect.y))
+        let screen = self.screens.iter().find(|s| s.m.id == monitor)?;
+        [Island::Apps, Island::Files].into_iter().find_map(|i| {
+            let bar = screen.surface(Slot::Bar(i))?;
+            let spot = bar.page.out.spots.iter().find(|s| s.drag.as_deref() == Some(key))?;
+            Some(spot.r.offset(bar.rect.x, bar.rect.y))
+        })
     }
-    /// Files and folders dropped on the apps stay there.
-    pub fn pin_files(&mut self, files: Vec<String>) {
+    /// Files and folders dropped on one of these islands stay there.
+    pub fn pin_files(&mut self, files: Vec<String>, to: Island) {
         let mut pins = self.st.pins().to_vec();
+        let mut apart = self.st.cfg.bar.files.clone();
         let mut refused = false;
         for f in files {
             // Only what has a drive can be started by its path.
@@ -561,6 +612,11 @@ impl App {
             // A program that is among the apps already goes by its name there.
             let app = self.st.apps.iter().find(|a| real.to_lowercase().ends_with(".exe") && a.target.eq_ignore_ascii_case(&real)).map(|a| a.id.clone());
             let id = app.unwrap_or(f);
+            apart.retain(|a| *a != id);
+            // Without the island this is for the day it appears.
+            if to == Island::Files || !self.st.files_apart() && Self::leads_to_file(&id) {
+                apart.push(id.clone());
+            }
             if !pins.contains(&id) {
                 pins.push(id);
             }
@@ -570,7 +626,7 @@ impl App {
         }
         self.set(|c| {
             c.bar.hidden_apps.retain(|h| !pins.contains(h));
-            c.bar.pins = Some(pins)
+            (c.bar.pins, c.bar.files) = (Some(pins), apart)
         });
     }
     fn timer(&mut self, secs: i64, focus: bool) {
