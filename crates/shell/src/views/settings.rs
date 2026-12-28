@@ -1,6 +1,7 @@
 //! Settings. Each page is a list of rows; every change applies at once.
 use super::bar::{limit, utc};
 use super::welcome::mark;
+use crate::jobs::Health;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
@@ -445,7 +446,13 @@ fn rows(l: &mut List, p: Page) {
             for (i, u) in cfg.feeds.calendars.iter().enumerate() {
                 l.button(
                     &short_url(u),
-                    tr("Refreshes every half hour"),
+                    match st.calendars.get(u) {
+                        None => tr("Asking…"),
+                        Some(Health::Fine) => tr("Works, and refreshes every half hour"),
+                        Some(Health::Page) => tr("This address opens a page, not a calendar"),
+                        Some(Health::Refused) => tr("Refused: use the private .ics address"),
+                        Some(Health::Silent) => tr("No answer; tried again in half an hour"),
+                    },
                     tr("Remove"),
                     Act::Set(Rc::new(move |c| {
                         if i < c.feeds.calendars.len() {

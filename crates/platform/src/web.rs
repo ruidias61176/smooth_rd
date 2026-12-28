@@ -31,6 +31,10 @@ pub fn get(url: &str) -> Result<String> {
 pub fn missing(e: &Error) -> bool {
     e.code() == status(404)
 }
+/// The server has answered that it will not give us that.
+pub fn refused(e: &Error) -> bool {
+    [401, 403, 404].iter().any(|c| e.code() == status(*c))
+}
 fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }

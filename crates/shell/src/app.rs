@@ -1017,9 +1017,10 @@ impl App {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
             }
-            Msg::Events(v) => {
+            Msg::Events(v, health) => {
                 st.events = v;
-                self.dirty |= topic::AGENDA;
+                st.calendars = health;
+                self.dirty |= topic::AGENDA | topic::VIEW;
             }
             Msg::Github(v) => {
                 st.github = v;

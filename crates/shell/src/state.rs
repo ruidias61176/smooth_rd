@@ -395,6 +395,8 @@ pub struct State {
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
+    /// What came of asking for each calendar, by address.
+    pub calendars: HashMap<String, crate::jobs::Health>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
@@ -482,6 +484,7 @@ impl State {
             weather: None,
             towns: vec![],
             events: vec![],
+            calendars: HashMap::new(),
             own: vec![],
             todos: vec![],
             stash: Default::default(),

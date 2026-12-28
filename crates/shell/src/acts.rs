@@ -569,13 +569,8 @@ impl App {
                 if url.starts_with("http://") {
                     self.say(tr("Only addresses that start with https:// work"), "");
                 } else if url.starts_with("https://") {
-                    clear(self);
+                    // Leaving the field is what saves it.
                     self.set_field(None);
-                    self.set(|c| {
-                        if !c.feeds.calendars.contains(&url) {
-                            c.feeds.calendars.push(url)
-                        }
-                    });
                 }
             }
             Field::Limits => {
@@ -610,6 +605,18 @@ impl App {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
+            }
+            // Pasted and left without Enter counts too. An address that was only begun has no path yet.
+            Field::Calendar => {
+                let url = t.replacen("webcal://", "https://", 1);
+                if url.strip_prefix("https://").is_some_and(|u| u.contains('/')) {
+                    self.st.drafts.insert(f, Default::default());
+                    self.set(|c| {
+                        if !c.feeds.calendars.contains(&url) {
+                            c.feeds.calendars.push(url)
+                        }
+                    });
+                }
             }
             _ => {}
         }

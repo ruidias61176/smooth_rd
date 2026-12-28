@@ -146,6 +146,8 @@ the desktop as `rd.1.png`, `rd.2.png` and so on, and copied. The folder, the nam
 where there is also a tool that makes personal data unreadable before a picture is saved. How this works follows
 [Lightscreen](https://github.com/ckaiser/Lightscreen) by Christian Kaiser (GPL 2 or later); the code is new.
 
+Music from AIMP shows up in the pill too, through the remote interface AIMP has for other programs. Settings say whether each calendar answers.
+
 ## Privacy
 
 There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a

@@ -13,6 +13,7 @@ use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{data_dir, hwnd, thread, to_local};
 use smooth_platform::Post;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -57,7 +58,7 @@ pub enum Msg {
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
-    Events(Vec<Event>),
+    Events(Vec<Event>, HashMap<String, Health>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
@@ -371,18 +372,37 @@ pub fn towns(link: &Link, name: &str) {
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
 }
+/// What came of asking for a calendar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Health {
+    Fine,
+    /// The address leads to a page for people.
+    Page,
+    Refused,
+    /// No connection, or no answer.
+    Silent,
+}
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
 pub fn calendars(link: &Link, urls: Vec<String>) {
     let link = link.clone();
     thread("calendars", move || {
+        let mut health = HashMap::new();
         let today = Date::of(os::util::local_now());
         let dir = data_dir().join("calendars");
         let _ = std::fs::create_dir_all(&dir);
         let mut all = vec![];
         for u in &urls {
             let copy = dir.join(format!("{:016x}.ics", hash(u)));
-            let text = match os::web::get(u) {
-                Ok(t) if t.contains("BEGIN:VCALENDAR") => {
+            let got = os::web::get(u);
+            let state = match &got {
+                Ok(t) if t.contains("BEGIN:VCALENDAR") => Health::Fine,
+                Ok(_) => Health::Page,
+                Err(e) if os::web::refused(e) => Health::Refused,
+                Err(_) => Health::Silent,
+            };
+            health.insert(u.clone(), state);
+            let text = match got {
+                Ok(t) if state == Health::Fine => {
                     let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
                     t
                 }
@@ -391,7 +411,7 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
             all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
         }
         all.sort_by_key(|e| e.start);
-        link.send(Msg::Events(all));
+        link.send(Msg::Events(all, health));
     });
 }
 fn hash(s: &str) -> u64 {

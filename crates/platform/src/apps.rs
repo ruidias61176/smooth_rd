@@ -334,6 +334,10 @@ pub fn taskbar_pins() -> Vec<Shortcut> {
     }
     out
 }
+/// A path on a drive that is there, to something that is not.
+fn lost(path: &str) -> bool {
+    path.get(1..3) == Some(r":\") && std::path::Path::new(&path[..3]).exists() && !std::path::Path::new(path).exists()
+}
 fn pin(list: &[u8]) -> Option<Shortcut> {
     use windows::Win32::UI::Shell::Common::ITEMIDLIST;
     // Check the chain of lengths before letting the shell walk it.
@@ -356,6 +360,10 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
             id = target.clone();
         }
         let file = i.GetDisplayName(SIGDN_FILESYSPATH).map(take).unwrap_or_default();
+        // What is left of a program that was removed or moved. Windows keeps it in the list, but does not show it either.
+        if lost(&target) || lost(&file) {
+            return None;
+        }
         if id.is_empty() {
             id = file.clone();
         }

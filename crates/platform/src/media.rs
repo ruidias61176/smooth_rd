@@ -1,4 +1,5 @@
 //! What is playing, from whichever app plays it.
+use crate::aimp;
 use crate::image::{self, Pixels};
 use crate::Post;
 use std::sync::mpsc::{channel, Sender};
@@ -60,6 +61,8 @@ pub enum Cmd {
     Changed,
     /// Title or cover changed.
     Song,
+    /// AIMP, which is not one of the sessions, plays something else.
+    Aimp,
     Toggle,
     Next,
     Prev,
@@ -152,7 +155,12 @@ impl Drop for Transport {
     }
 }
 
+/// AIMP among the players and the sources.
+const AIMP: u64 = u64::MAX;
 const TICKS: f64 = 1e7;
+fn plays(s: &Session) -> bool {
+    s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|p| p == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+}
 
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     let s = r.OpenReadAsync().ok()?.join().ok()?;
@@ -238,6 +246,9 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             let _ = send.send(Cmd::Sessions);
             Ok(())
         }));
+        aimp::start(own.clone());
+        // Whichever began to play last is the one to show.
+        let (mut follow_aimp, mut aimp_played, mut other_played) = (false, false, false);
         let mut watch: Option<Watch> = None;
         let mut picked: Option<String> = None;
         let mut song = (String::new(), String::new(), None);
@@ -259,22 +270,38 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     })
                     .collect();
             }
-            if let Cmd::Preview(key, button) = cmd {
+            let name = |s: &Session| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
+            // There are plugins that make a session for it. One of them is enough.
+            let aimp = aimp::track().filter(|_| !all.iter().any(|s| name(s).to_lowercase().contains("aimp")));
+            if let (Cmd::Preview(AIMP, button), Some(t)) = (cmd, &aimp) {
+                match button {
+                    Button::Previous => aimp::press(Cmd::Prev),
+                    Button::Next => aimp::press(Cmd::Next),
+                    _ if t.playing == (button == Button::Pause) => aimp::press(Cmd::Toggle),
+                    _ => {}
+                }
+            } else if let Cmd::Preview(key, button) = cmd {
                 if let Some(p) = transports.iter().find(|p| p.key == key) {
                     let _ = p.press(button);
                 }
             }
-            if matches!(cmd, Cmd::Sessions | Cmd::Players) {
-                let next: Vec<_> = transports.iter().filter_map(|p| p.state().ok()).collect();
+            if matches!(cmd, Cmd::Sessions | Cmd::Players | Cmd::Aimp) {
+                let extra = aimp.iter().map(|t| Player { key: AIMP, app: t.app.clone(), playing: t.playing, can_play_pause: true, can_prev: true, can_next: true });
+                let next: Vec<_> = transports.iter().filter_map(|p| p.state().ok()).chain(extra).collect();
                 if players != next {
                     players = next;
                     post_players(players.clone());
                 }
             }
-            let name = |s: &Session| s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
-            if cmd == Cmd::Other && all.len() > 1 {
+            let sources = all.len() + aimp.is_some() as usize;
+            if cmd == Cmd::Other && sources > 1 {
+                // AIMP comes after the sessions.
                 let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
-                picked = Some(name(&all[(at + 1) % all.len()]));
+                let next = if follow_aimp { 0 } else { (at + 1) % sources };
+                follow_aimp = next == all.len();
+                if let Some(s) = all.get(next) {
+                    picked = Some(name(s));
+                }
             }
             if matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() {
                 let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
@@ -283,6 +310,20 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     watch = chosen.and_then(|c| Watch::new(c, &own).ok());
                     cmd = Cmd::Song;
                 }
+            }
+            let (a, o) = (aimp.as_ref().is_some_and(|t| t.playing), watch.as_ref().is_some_and(|w| plays(&w.session)));
+            if cmd != Cmd::Other {
+                if a && !aimp_played {
+                    follow_aimp = true;
+                } else if o && !other_played {
+                    follow_aimp = false;
+                }
+            }
+            (aimp_played, other_played) = (a, o);
+            follow_aimp = aimp.is_some() && (follow_aimp || watch.is_none());
+            if follow_aimp && matches!(cmd, Cmd::Toggle | Cmd::Next | Cmd::Prev | Cmd::Seek(_)) {
+                aimp::press(cmd);
+                cmd = Cmd::Changed;
             }
             if let Some(w) = &watch {
                 let s = &w.session;
@@ -308,7 +349,10 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             } else {
                 song = Default::default();
             }
-            let now = watch.as_ref().and_then(|w| read(&w.session, &song, all.len()).ok()).filter(|t| !t.title.is_empty());
+            let now = match aimp.filter(|_| follow_aimp) {
+                Some(t) => Some(Track { sources, ..t }),
+                None => watch.as_ref().and_then(|w| read(&w.session, &song, sources).ok()).filter(|t| !t.title.is_empty()),
+            };
             if now != last {
                 last = now.clone();
                 post(now);
