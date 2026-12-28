@@ -573,11 +573,11 @@ mod tests {
             let png = Shots::default();
             let jpg = Shots { format: Format::Jpg, ..Shots::default() };
             let name = |c: &Shots| write_shot(&dir, c, &p).unwrap().file_name().unwrap().to_string_lossy().into_owned();
-            assert_eq!([name(&png), name(&png), name(&jpg), name(&png)], ["rd.1.png", "rd.2.png", "rd.3.jpg", "rd.4.png"]);
-            let back = os::image::load(&dir.join("rd.2.png").to_string_lossy(), 0).unwrap();
+            assert_eq!([name(&png), name(&png), name(&jpg), name(&png)], ["PS.1.png", "PS.2.png", "PS.3.jpg", "PS.4.png"]);
+            let back = os::image::load(&dir.join("PS.2.png").to_string_lossy(), 0).unwrap();
             assert!(back == p);
-            assert!(dir.join("rd.3.jpg").metadata().unwrap().len() > 100);
-            assert!(write_shot(&dir.join("rd.1.png"), &png, &p).is_err(), "a file is no folder");
+            assert!(dir.join("PS.3.jpg").metadata().unwrap().len() > 100);
+            assert!(write_shot(&dir.join("PS.1.png"), &png, &p).is_err(), "a file is no folder");
             std::fs::remove_dir_all(dir).unwrap();
         });
     }

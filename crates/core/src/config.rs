@@ -388,7 +388,7 @@ impl Default for Alerts {
 }
 impl Default for Shots {
     fn default() -> Self {
-        Self { on: true, folder: String::new(), prefix: "rd.".into(), format: Format::Png, pointer: true, magnify: true, hide: false }
+        Self { on: true, folder: String::new(), prefix: "PS.".into(), format: Format::Png, pointer: true, magnify: true, hide: false }
     }
 }
 impl Default for Games {
@@ -502,7 +502,7 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
-        assert_eq!((c.shots.prefix.as_str(), c.shots.folder.as_str(), c.shots.hide), ("rd.", "", false));
+        assert_eq!((c.shots.prefix.as_str(), c.shots.folder.as_str(), c.shots.hide), ("PS.", "", false));
         c.shots.folder = "D:\\Capturas".into();
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;

@@ -142,7 +142,7 @@ This is a modified version of [Smooth](https://github.com/fursonek/smooth) by fu
 Updates come from this repository, login codes are never saved, and what was copied is deleted after 24 hours unless it is pinned.
 
 It also speaks Portuguese, and takes screenshots itself: Print Screen for all screens, Ctrl+4 for an area with a magnifier. They are saved on
-the desktop as `rd.1.png`, `rd.2.png` and so on, and copied. The folder, the name and the format can be changed under *Settings → Screenshots*,
+the desktop as `PS.1.png`, `PS.2.png` and so on, and copied. The folder, the name and the format can be changed under *Settings → Screenshots*,
 where there is also a tool that makes personal data unreadable before a picture is saved. How this works follows
 [Lightscreen](https://github.com/ckaiser/Lightscreen) by Christian Kaiser (GPL 2 or later); the code is new.
 

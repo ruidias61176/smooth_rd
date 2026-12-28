@@ -331,7 +331,7 @@ fn rows(l: &mut List, p: Page) {
                     l.note(tr("Another program has Ctrl+4. Close it, and a few seconds later it works here."));
                 }
                 l.section(tr("Files"));
-                l.field(tr("Name begins with"), tr("A number follows"), Field::Shots, "rd.");
+                l.field(tr("Name begins with"), tr("A number follows"), Field::Shots, "PS.");
                 l.pick(tr("Format"), "", picks!(s.format, shots.format; "PNG" => Format::Png, "JPG" => Format::Jpg));
                 l.switch(tr("Save in another folder"), if s.folder.is_empty() { tr("Now they go to the desktop") } else { &s.folder }, !s.folder.is_empty(), Act::ShotFolder);
                 l.section(tr("Picture"));
