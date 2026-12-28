@@ -16,12 +16,15 @@ fn tray(st: &State) -> Vec<usize> {
 }
 
 fn tray_label(st: &State, i: usize) -> String {
-    let tip = &st.tray[i].tip;
-    if tip.is_empty() {
-        tr("App in the background").to_string()
-    } else {
-        tip.replace(['\r', '\n'], " ")
+    let icon = &st.tray[i];
+    if !icon.tip.trim().is_empty() {
+        return icon.tip.replace(['\r', '\n'], " ");
     }
+    if icon.path.is_empty() {
+        return tr("App in the background").to_string();
+    }
+    let app = st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&icon.path));
+    app.map_or_else(|| smooth_platform::util::file_stem(&icon.path), |a| a.name.clone())
 }
 
 pub(super) fn toggle_pin(key: String) -> Act {

@@ -21,6 +21,8 @@ pub struct Icon {
     /// Window handles, list positions and tooltips can all change during a session.
     pub pin_key: String,
     pub tip: String,
+    /// The program it belongs to. Some do not say who they are.
+    pub path: String,
     pub image: Option<std::sync::Arc<Pixels>>,
     pub hidden: bool,
     callback: u32,
@@ -137,6 +139,9 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
             // Keep the one we know, or the icon is taken for dead and removed.
             if r.hwnd != 0 {
                 (o.hwnd, o.uid) = (r.hwnd, r.uid);
+                if o.path.is_empty() {
+                    o.path = crate::util::process_path(crate::wins::pid(hwnd(r.hwnd))).unwrap_or_default();
+                }
             }
             if r.flags & NIF_MESSAGE.0 != 0 {
                 o.callback = r.callback;
