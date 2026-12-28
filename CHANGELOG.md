@@ -5,6 +5,11 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.5.5
 
+### Novo
+
+- Nos avisos dos eventos podes adiar 5 minutos ou dispensar de vez. A contagem do evento na pílula também se pode dispensar, e desaparece
+  sozinha depois de carregares em "Entrar".
+
 ### Melhor
 
 - O aviso antes dos eventos chama a atenção: a pílula fica amarela e preta, como um sinal de perigo, e aumenta e diminui até passares o

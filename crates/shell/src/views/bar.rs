@@ -120,8 +120,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
                         To::Update => Act::Open(What::Update),
-                        To::Event(link) if !link.is_empty() => Act::Url(link.clone()),
-                        To::Event(_) => Act::Open(What::Home),
+                        To::Event(link, ..) if !link.is_empty() => Act::Url(link.clone()),
+                        To::Event(..) => Act::Open(What::Home),
                     },
                 )
             }
@@ -677,7 +677,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
                 Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
-                None if matches!(to, To::Event(_)) => ui.p.icon(g::CALENDAR, r, 20.0, c.accent),
+                None if matches!(to, To::Event(..)) => ui.p.icon(g::CALENDAR, r, 20.0, c.accent),
                 None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
                 None => ui.p.icon(g::BELL, r, 20.0, c.dim),
             });
@@ -688,12 +688,20 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
-            if let To::Event(link) = to {
+            let mut close = Act::NoteDismiss(n.id);
+            if let To::Event(link, start, title) = to {
                 join(f, link);
+                let label = tr("Snooze 5 min");
+                let w = f.sh.measure(label, 13.0, 600, None).0.ceil() + 26.0;
+                f.gap(8.0);
+                f.add(w, |ui, r| {
+                    ui.button(r.center(w, 28.0), None, label, Kind::Normal, Act::Hush(*start, title.clone(), Some(5)));
+                });
+                close = Act::Hush(*start, title.clone(), None);
             }
             f.gap(8.0);
             f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), close);
             });
             f.gap(12.0);
         }
@@ -757,7 +765,11 @@ fn pill(f: &mut Flow, st: &State) {
             if min <= 15 {
                 join(f, &e.link);
             }
-            f.gap(if min <= 15 && !e.link.is_empty() { 9.0 } else { 18.0 });
+            f.gap(6.0);
+            f.add(28.0, |ui, r| {
+                ui.icon_button(r.center(26.0, 26.0), g::CLOSE, tr("Dismiss"), Act::Hush(e.start, e.title.clone(), None));
+            });
+            f.gap(8.0);
         }
     }
 }

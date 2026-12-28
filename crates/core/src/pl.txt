@@ -534,3 +534,5 @@ Add to “{}” = Dodaj do „{}”
 Rename = Zmień nazwę
 Ungroup = Rozgrupuj
 Name of the group = Nazwa grupy
+Snooze 5 min = Odłóż o 5 min
+began {} min ago = zaczęło się {} min temu

@@ -16,7 +16,7 @@ use smooth_core::date::minutes;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{capital, tr, Tongue};
 use smooth_core::release::{Memory, News, Version};
-use smooth_core::remind::{Soon, Told};
+use smooth_core::remind::Soon;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
@@ -206,8 +206,6 @@ pub struct App {
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
-    /// The events the user was reminded of.
-    told: Told,
     /// The button an app is held over.
     pub over: Option<String>,
     /// An app that is asked to come out of the notification area: id, program, and what was tried.
@@ -320,7 +318,6 @@ impl App {
             tray_click: None,
             starting: vec![],
             raising: None,
-            told: Told::default(),
             over: None,
             switch_all: vec![],
             pasting: None,
@@ -1755,18 +1752,23 @@ impl App {
     }
     /// Events that are about to start.
     fn remind(&mut self) {
-        let st = &self.st;
+        let st = &mut self.st;
         if !st.cfg.alerts.events {
             return;
         }
         let theirs = st.events.iter().filter(|e| !e.all_day).map(|e| Soon { start: e.start, title: &e.title, link: &e.link });
         // Without a time an own event is for the whole day.
         let own = st.own.iter().filter(|e| minutes(e.start) != 0).map(|e| Soon { start: e.start, title: &e.title, link: "" });
-        let Some(r) = self.told.due(st.now, theirs.chain(own)) else { return };
+        let r = st.told.due(st.now, theirs.chain(own));
+        let Some(r) = r else { return };
         if self.quiet() {
             return;
         }
-        let when = if r.left > 0 { format!("{} {} min", tr("in"), r.left) } else { tr("now").to_string() };
+        let when = match r.left {
+            1.. => format!("{} {} min", tr("in"), r.left),
+            0 => tr("now").to_string(),
+            _ => tr("began {} min ago").replace("{}", &(-r.left).to_string()),
+        };
         let mut body = format!("{} · {}", capital(&when), self.st.clock(minutes(r.start)));
         if r.others > 0 {
             body += &format!(" · +{}", r.others);
@@ -1775,7 +1777,7 @@ impl App {
         if let Some(t) = &mut self.st.toast {
             // Nobody asked for it just now, so there is more time to notice it.
             t.until = t.until.max(Instant::now() + Duration::from_secs(60));
-            t.to = To::Event(r.link);
+            t.to = To::Event(r.link, r.start, r.title);
             self.st.calling = true;
         }
     }

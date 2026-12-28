@@ -9,6 +9,7 @@ use smooth_core::feeds::{Town, Weather};
 use smooth_core::groups::{self, Group};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
+use smooth_core::remind::Told;
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
@@ -195,6 +196,8 @@ pub enum Act {
     /// Show a thread of T3 Code.
     Agent(String),
     NoteDismiss(u32),
+    /// No more about the event with this start and title, or not for so many minutes.
+    Hush(i64, String, Option<i64>),
     NotesClear,
     CopyCode,
     Day(Date),
@@ -295,8 +298,8 @@ pub enum To {
     Sender,
     /// A thread of T3 Code.
     Thread(String),
-    /// An event that is about to start, and where to join it.
-    Event(String),
+    /// An event that is about to start: where to join it, its start and title.
+    Event(String, i64, String),
     Update,
 }
 
@@ -431,6 +434,8 @@ pub struct State {
     pub shot_keys_taken: bool,
     /// The button on the bar that what is being dragged would join.
     pub joining: Option<String>,
+    /// The events the user was reminded of.
+    pub told: Told,
     /// The pill draws attention to an event until the pointer has been there.
     pub calling: bool,
     /// Files are being dragged over the apps.
@@ -524,6 +529,7 @@ impl State {
             found: Default::default(),
             shot_keys_taken: false,
             joining: None,
+            told: Told::default(),
             calling: false,
             pinning: false,
             github: vec![],
@@ -669,7 +675,7 @@ impl State {
     }
     /// Whether the pill says that an event is about to start.
     pub fn reminds(&self) -> bool {
-        self.pill() == Pill::Toast && self.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(_)))
+        self.pill() == Pill::Toast && self.toast.as_ref().is_some_and(|t| matches!(t.to, To::Event(..)))
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
@@ -691,7 +697,7 @@ impl State {
     }
     /// An event starting within the hour.
     fn next_event(&self) -> Option<usize> {
-        self.events.iter().position(|e| !e.all_day && e.start >= self.now - 300 && e.start <= self.now + 3600)
+        self.events.iter().position(|e| !e.all_day && e.start >= self.now - 300 && e.start <= self.now + 3600 && !self.told.is_hushed(self.now, e.start, &e.title))
     }
     /// Events of one day, own ones included, in order.
     pub fn agenda(&self, day: Date) -> Vec<Entry> {

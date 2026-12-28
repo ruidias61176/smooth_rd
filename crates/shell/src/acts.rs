@@ -214,6 +214,7 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::Hush(start, title, minutes) => self.hush(start, &title, minutes),
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
                 self.st.notes.clear();
@@ -341,9 +342,11 @@ impl App {
             Act::Url(u) => {
                 self.expect();
                 self.close(false);
-                if self.st.toast.as_ref().is_some_and(|t| t.to == To::Event(u.clone())) {
-                    self.st.toast = None;
-                    self.dirty |= topic::NOTES;
+                // Whoever has gone there need not be told any more.
+                let now = self.st.now;
+                let there: Vec<_> = self.st.events.iter().filter(|e| e.link == u && !e.all_day && (now - 3600..=now + 900).contains(&e.start)).map(|e| (e.start, e.title.clone())).collect();
+                for (start, title) in there {
+                    self.hush(start, &title, None);
                 }
                 let shot = u.starts_with("ms-screenclip:");
                 util::thread("open", move || {
@@ -514,6 +517,14 @@ impl App {
                 link.send(jobs::Msg::Gone(id));
             }
         });
+    }
+    fn hush(&mut self, start: i64, title: &str, minutes: Option<i64>) {
+        self.st.told.hush(util::local_now(), start, title, minutes);
+        if self.st.toast.as_ref().is_some_and(|t| matches!(&t.to, To::Event(_, s, n) if *s == start && n == title)) {
+            self.st.toast = None;
+        }
+        self.st.calling = false;
+        self.dirty |= topic::NOTES | topic::PILL | topic::AGENDA;
     }
     /// One button for both of them from now on.
     pub fn join(&mut self, from: &str, to: &str) {
