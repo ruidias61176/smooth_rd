@@ -392,15 +392,22 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point.
-        Drawn::Mark => {
-            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
-            }
-        }
+        // Its corners reach further than those of the icons beside it, so it is a little smaller.
+        Drawn::Mark => draw_mark(p, c, r.center(r.w.min(r.h) * 0.8, r.w.min(r.h) * 0.8)),
     }
+}
+
+/// The mark of the app, in the colour of the user.
+pub fn draw_mark(p: &Painter, c: &Palette, r: Rect) {
+    let k = p.scale;
+    let n = smooth_core::mark::cells(r.w * k);
+    // A line is a whole number of pixels wide.
+    let u = (r.w * k / n as f32).floor().max(1.0) / k;
+    let r = r.center(u * n as f32, u * n as f32);
+    let (x, y) = ((r.x * k).round() / k, (r.y * k).round() / k);
+    let parts: Vec<Rect> = smooth_core::mark::lines(n).iter().map(|l| rect(x + l[0] as f32 * u, y + l[1] as f32 * u, l[2] as f32 * u, l[3] as f32 * u)).collect();
+    let (light, dark) = (c.accent.mix(smooth_core::color::rgb(0xffffff), 0.18), c.accent.mix(smooth_core::color::rgb(0), 0.22));
+    p.fill_between(&parts, &[(0.0, light), (1.0, dark)], (x, y), (x + r.w, y + r.h));
 }
 
 /// `1,5 GB` style, short.
