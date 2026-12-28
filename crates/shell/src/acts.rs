@@ -57,7 +57,7 @@ impl App {
 
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
-            Act::Launch(id) => self.launch(id, false),
+            Act::Launch(id) => self.open_app(id),
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
@@ -425,7 +425,7 @@ impl App {
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| self.st.wins.iter().any(|x| x.hwnd == w[i] && x.minimized));
         let Some(first) = w.first().copied() else {
-            return self.launch(id.to_string(), false);
+            return self.open_app(id.to_string());
         };
         match front.filter(|_| !away) {
             Some(i) if w.len() == 1 => {
@@ -451,11 +451,47 @@ impl App {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
         let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
-            return self.launch(id.to_string(), false);
+            return self.open_app(id.to_string());
         };
         self.close(false);
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
+    }
+    /// Start it, unless it already runs without a window and only has an icon in the notification area. Some programs
+    /// would start a second time then, so that icon is asked for the window first.
+    fn open_app(&mut self, id: String) {
+        let path = self.st.app(&id).map(|a| a.target.clone()).filter(|t| !t.is_empty());
+        let path = path.or_else(|| self.st.shortcuts.iter().find(|s| s.id == id).map(|s| s.program.clone()).filter(|p| !p.is_empty())).unwrap_or_else(|| id.clone());
+        if self.open_windows(&id) > 0 || self.tray_of(&path).is_none() {
+            return self.launch(id, false);
+        }
+        self.expect();
+        self.close(false);
+        self.poke(&id, Poke::Hop(STEP));
+        self.raising = Some((id, path, 0));
+        self.raise_more();
+    }
+    fn tray_of(&self, path: &str) -> Option<tray::Icon> {
+        self.st.tray.iter().find(|t| t.available() && t.path.eq_ignore_ascii_case(path)).cloned()
+    }
+    /// One click, then a second one for those that want two, then a new start after all.
+    pub fn raise_more(&mut self) {
+        let Some((id, path, tried)) = self.raising.take() else { return };
+        // It may also have answered with something small that is not in the list of windows.
+        let there = || util::process_path(wins::pid(util::hwnd(wins::foreground()))).is_some_and(|p| p.eq_ignore_ascii_case(&path));
+        if tried > 0 && (self.open_windows(&id) > 0 || there()) {
+            return;
+        }
+        let click = match tried {
+            0 => tray::Click::Left,
+            1 => tray::Click::Double,
+            _ => return self.launch(id, false),
+        };
+        let Some(icon) = self.tray_of(&path) else { return self.launch(id, false) };
+        let (x, y) = util::cursor();
+        tray::click(&icon, click, x, y);
+        self.raising = Some((id, path, tried + 1));
+        self.later(Tick::Raise, if tried == 0 { 350 } else { 1500 });
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();

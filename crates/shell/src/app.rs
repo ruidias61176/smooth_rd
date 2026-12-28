@@ -47,6 +47,8 @@ pub enum Tick {
     Tip,
     /// The pointer left a preview.
     Unhover,
+    /// Has an app come out of the notification area?
+    Raise,
     /// Nothing has come of what was started.
     Passing,
     /// Put what was chosen where the user was writing.
@@ -200,6 +202,8 @@ pub struct App {
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
+    /// An app that is asked to come out of the notification area: id, program, and what was tried.
+    pub raising: Option<(String, String, u8)>,
     pub switch_all: Vec<isize>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
@@ -297,6 +301,7 @@ impl App {
             failed: 0,
             tray_click: None,
             starting: vec![],
+            raising: None,
             switch_all: vec![],
             pasting: None,
             flight: None,
@@ -561,6 +566,7 @@ impl App {
                     }
                 }
             }
+            Tick::Raise => self.raise_more(),
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
@@ -808,7 +814,7 @@ impl App {
         self.starting.push((id.into(), had, if had > 0 { 2 } else { 8 }));
         self.later(Tick::Hop, 0);
     }
-    fn open_windows(&self, id: &str) -> usize {
+    pub fn open_windows(&self, id: &str) -> usize {
         self.st.tasks.iter().find(|t| t.id == id).map_or(0, |t| t.windows.len())
     }
     fn hop(&mut self) {
