@@ -32,6 +32,14 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             let n = st.group(*id).map_or(1, |g| g.apps.len());
             (n.clamp(3, 5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0 + NAME).min(max))
         }
+        What::Links(p) => {
+            let n = st.links(p).len().max(1);
+            (n.clamp(3, 5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0 + NAME).min(max))
+        }
+        What::Choose(p) => {
+            let n = choices(st, p).len().clamp(3, 10);
+            (400.0, (n as f32 * CHOICE + 2.0 * PAD + 30.0 + 26.0 + 48.0).min(max))
+        }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
@@ -71,6 +79,44 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.field(rect(12.0, 12.0, a.w - 24.0, 34.0), Field::Group(*id), tr("Name of the group"), Some(g::EDIT), 13.0);
             for (n, app) in g.apps.iter().enumerate() {
                 tile(ui, n, NAME, app);
+            }
+            return;
+        }
+        What::Links(p) => {
+            let a = ui.p.area();
+            let mut h = rect(12.0, 12.0, a.w - 24.0, 34.0);
+            ui.icon_button(h.cut_right(34.0).center(32.0, 32.0), g::EDIT, tr("Choose what it shows"), Act::Open(What::Choose(p.clone())));
+            h.cut_right(6.0);
+            let name = tr("Open {}").replace("{}", &st.app_name(p));
+            ui.p.fill(h, 14.0, c.well);
+            ui.spot(h, &name, 14.0, Act::Launch(p.clone()));
+            let mut r = h.inset(12.0, 0.0);
+            ui.p.icon(g::FOLDER, r.cut_left(16.0), 14.0, c.dim);
+            r.cut_left(10.0);
+            ui.text(&name, r, 13.0, 400, c.text);
+            for (n, path) in st.links(p).iter().enumerate() {
+                let draw = match st.icon(st.cfg.bar.icons.get(path).map_or(path, |i| i)) {
+                    _ if st.gone.contains(path) => Drawn::Missing,
+                    Some(b) => Drawn::Icon(b, 1.0),
+                    None => Drawn::Letter(st.link_name(path)),
+                };
+                place(ui, n, NAME, &st.link_name(path), Act::Launch(path.clone()), Menu::Link(p.clone(), path.clone()), &draw);
+            }
+            return;
+        }
+        What::Choose(p) => {
+            title(ui, &mut a, &st.app_name(p), "");
+            ui.text(tr("Tick what its panel should show. The rest stays in the folder."), a.cut_top(26.0), 12.5, 400, c.dim);
+            let foot = a.cut_bottom(36.0);
+            a.cut_bottom(12.0);
+            let done = if st.links(p).is_empty() { Act::Close } else { Act::Open(What::Links(p.clone())) };
+            ui.button(foot, None, tr("Done"), Kind::Primary, done);
+            let v = choices(st, p);
+            if v.is_empty() {
+                let text = if st.inside.is_some() { tr("This folder is empty") } else { tr("One moment…") };
+                ui.center(text, a, 13.0, 400, c.dim);
+            } else {
+                ui.out.body = Some((a, v.len() as f32 * CHOICE));
             }
             return;
         }
@@ -169,20 +215,65 @@ pub fn draw(ui: &mut Ui, w: &What) {
     }
 }
 
+const CHOICE: f32 = 36.0;
+/// What one can choose for the panel of a folder: what comes from elsewhere first, then all that is in it.
+fn choices(st: &State, pin: &str) -> Vec<(String, bool)> {
+    let inside = st.inside.as_ref().filter(|i| i.0 == pin).map_or(&[][..], |i| &i.1);
+    let there = |p: &String| inside.iter().any(|i| smooth_core::folders::same(&i.0, p));
+    let apart = st.links(pin).iter().filter(|p| !there(p)).map(|p| (p.clone(), st.folders.contains(p)));
+    apart.chain(inside.iter().cloned()).collect()
+}
+fn choose(ui: &mut Ui, pin: &str) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    for (path, folder) in choices(st, pin) {
+        let mut r = a.cut_top(CHOICE);
+        let hit = rect(r.x, r.y + 1.0, r.w, CHOICE - 2.0);
+        let on = st.links(pin).iter().any(|l| smooth_core::folders::same(l, &path));
+        let name = if folder { smooth_core::folders::name(&path).to_string() } else { smooth_platform::util::file_stem(&path) };
+        ui.spot(hit, &name, 10.0, Act::Link(pin.into(), path.clone())).role = Role::Toggle(on);
+        r.cut_left(8.0);
+        let b = r.cut_left(20.0).center(18.0, 18.0);
+        if on {
+            ui.p.fill(b, 6.0, c.accent);
+            ui.p.icon(g::CHECK, b, 11.0, c.on_accent);
+        } else {
+            ui.p.stroke(b, 6.0, 1.6, c.faint);
+        }
+        r.cut_left(10.0);
+        let pic = r.cut_left(22.0).center(22.0, 22.0);
+        // Only those in sight are asked for.
+        if ui.p.sees(hit) {
+            match st.icon(&path) {
+                Some(b) => ui.p.image_fit(&b, pic, 1.0),
+                None => ui.p.icon(if folder { g::FOLDER } else { g::FILE }, pic, 15.0, c.dim),
+            }
+        }
+        r.cut_left(10.0);
+        ui.text(&name, r, 13.0, 400, c.text);
+    }
+}
+
 /// An app or a group in a panel, five in a row.
 fn tile(ui: &mut Ui, n: usize, top: f32, id: &str) {
     let (st, c) = (ui.st, ui.c);
-    let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + top + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
     let (name, act, menu, draw) = button(st, id);
-    ui.spot(r, &name, 14.0, act).alt = Act::Open(What::Menu(menu));
-    draw_sprite(ui.p, &c, &draw, rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
-    ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
+    let r = place(ui, n, top, &name, act, menu, &draw);
     let apps = smooth_core::groups::members(&st.cfg.bar.groups, id);
     let open: Vec<_> = st.tasks.iter().filter(|t| apps.contains(&t.id) && !t.windows.is_empty()).collect();
     if !open.is_empty() {
         let col = if open.iter().any(|t| st.alert(t)) { c.warn } else { c.accent };
         ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
     }
+}
+
+fn place(ui: &mut Ui, n: usize, top: f32, name: &str, act: Act, menu: Menu, draw: &Drawn) -> Rect {
+    let c = ui.c;
+    let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + top + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
+    ui.spot(r, name, 14.0, act).alt = Act::Open(What::Menu(menu));
+    draw_sprite(ui.p, &c, draw, rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
+    ui.center(name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
+    r
 }
 
 fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
@@ -544,6 +635,9 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
 }
 
 pub fn body(ui: &mut Ui, w: &What) {
+    if let What::Choose(p) = w {
+        return choose(ui, p);
+    }
     let st = ui.st;
     let mut a = ui.p.area();
     if *w == What::Widget(Island::Ai) {
@@ -635,5 +729,51 @@ mod tests {
         st.cfg.home.media = true;
         ctx.h = 300.0;
         assert_eq!(size(&st, ctx, &what).1, 210.0);
+    }
+    /// `SMOOTH_DRAW=folder` keeps the pictures.
+    #[test]
+    fn a_folder_with_only_some_links() {
+        let mut st = crate::render::demo(true, None, Some(smooth_core::color::rgb(0x7fd6a6)));
+        let pin = r"D:\Dropbox".to_string();
+        let all = ["1_EV", "2_GAIAFORM", "3_AO", "4_SF", "5_Dinamiza", "Apps", "Camera Uploads"].map(|n| format!(r"D:\Dropbox\{n}"));
+        st.cfg.bar.pins = Some(vec![pin.clone()]);
+        st.cfg.bar.links = [(pin.clone(), vec![all[0].clone(), all[1].clone(), all[2].clone(), all[3].clone(), r"C:\Other\Plan.xlsx".into()])].into();
+        st.cfg.repair();
+        st.folders = all.iter().cloned().chain([pin.clone()]).collect();
+        st.inside = Some((pin.clone(), all.iter().map(|p| (p.clone(), true)).collect()));
+        let v = choices(&st, &pin);
+        assert_eq!((v.len(), v[0].0.as_str()), (8, r"C:\Other\Plan.xlsx"), "what is from elsewhere can be taken out here too");
+        assert_eq!((st.link_name(&all[0]), st.link_name(r"C:\Other\Plan.xlsx")), ("1_EV".into(), "Plan".into()));
+        assert!(matches!(button(&st, &pin).1, Act::Toggle(What::Links(p)) if p == pin));
+
+        let Ok(studio) = smooth_compose::Studio::new() else { return };
+        let ctx = Ctx { apps: 0, files: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        for (name, w) in [("links", What::Links(pin.clone())), ("choose", What::Choose(pin.clone()))] {
+            let (sw, sh) = size(&st, ctx, &w);
+            let mut spots = 0;
+            let px = studio.offscreen(sw as u32, sh as u32, 1.0, |p| {
+                p.fill(p.area(), 24.0, st.pal.solid);
+                let mut ui = Ui { p, st: &st, c: st.pal, out: Default::default(), ctx };
+                draw(&mut ui, &w);
+                spots += ui.out.spots.len();
+                if let Some((r, _)) = ui.out.body {
+                    let out = &mut spots;
+                    ui.p.inner(r, |p| {
+                        let mut ui = Ui { p, st: &st, c: st.pal, out: Default::default(), ctx };
+                        body(&mut ui, &w);
+                        *out += ui.out.spots.len();
+                    });
+                }
+            });
+            // The five and two buttons; the eight and three buttons at most.
+            assert!(spots >= 7, "{name}: {spots}");
+            if let (Ok(d), Ok(bgra)) = (std::env::var("SMOOTH_DRAW"), px) {
+                unsafe {
+                    let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+                }
+                let p = smooth_platform::image::Pixels { w: sw as u32, h: sh as u32, bgra };
+                smooth_platform::image::save_png(&std::path::Path::new(&d).join(format!("folder-{name}.png")), &p).unwrap();
+            }
+        }
     }
 }

@@ -153,7 +153,7 @@ pub fn peeker(post: Post<Msg>) -> Sender<(String, Entry)> {
     });
     tx
 }
-/// Small pictures for lists, by key: `icon:` and `pic:` with a path.
+/// Small pictures for lists, by key: `icon:`, `pic:` and, for folders with a picture of their own, `own:` with a path.
 pub fn pictures(post: Post<Msg>) -> Sender<String> {
     let (tx, rx) = channel::<String>();
     thread("pictures", move || {
@@ -163,6 +163,7 @@ pub fn pictures(post: Post<Msg>) -> Sender<String> {
                     Peek::Picture(p) => Some(p),
                     _ => None,
                 }),
+                Some(("own", p)) => folder::own_icon(p, 128),
                 Some((_, p)) => apps::icon(p, 48),
                 None => None,
             };

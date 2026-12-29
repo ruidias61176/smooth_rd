@@ -21,6 +21,7 @@ fn entry(name: String, m: &std::fs::Metadata) -> Entry {
         size: m.file_size(),
         changed: (m.last_write_time() / 10_000_000) as i64 - EPOCH,
         hidden: a & FILE_ATTRIBUTE_HIDDEN.0 != 0,
+        marked: a & (FILE_ATTRIBUTE_READONLY.0 | FILE_ATTRIBUTE_SYSTEM.0) != 0,
         away: a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0 | FILE_ATTRIBUTE_RECALL_ON_OPEN.0 | FILE_ATTRIBUTE_OFFLINE.0) != 0,
     }
 }
@@ -104,6 +105,15 @@ pub fn bin_full() -> bool {
 /// Windows asks first.
 pub fn empty_bin() -> bool {
     unsafe { SHEmptyRecycleBinW(None, None, 0).is_ok() }
+}
+
+/// The picture somebody has given to a folder. Windows writes down in the folder itself which one it is.
+pub fn own_icon(dir: &str, px: i32) -> Option<Pixels> {
+    let b = std::fs::read(folders::join(dir, "desktop.ini")).ok()?;
+    names_icon(&words(&b)).then(|| crate::apps::icon(dir, px)).flatten()
+}
+fn names_icon(ini: &[String]) -> bool {
+    ini.iter().filter_map(|l| l.split_once('=')).any(|(k, v)| ["iconresource", "iconfile"].contains(&k.trim().to_lowercase().as_str()) && !v.trim().is_empty())
 }
 
 /// Tells which of some folders have changed, until it is dropped.
@@ -273,6 +283,13 @@ mod tests {
         assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap(), p);
         drop(w);
         std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn folders_with_a_picture() {
+        let v = |s: &str| s.lines().map(str::to_string).collect::<Vec<_>>();
+        assert!(names_icon(&v("[.ShellClassInfo]\r\nIconResource=D:\\icons\\ev.ico,0")));
+        assert!(names_icon(&v("[.ShellClassInfo]\niconfile = x.ico")));
+        assert!(!names_icon(&v("[.ShellClassInfo]\nInfoTip=x\nIconResource=")), "only a tip");
     }
     #[test]
     fn old_and_new_text() {

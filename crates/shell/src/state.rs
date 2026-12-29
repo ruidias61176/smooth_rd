@@ -45,6 +45,10 @@ pub enum What {
     Windows(String),
     /// The apps that share a button.
     Group(u32),
+    /// What was chosen of a pinned folder, by its pin.
+    Links(String),
+    /// Choosing it.
+    Choose(String),
     /// A window, taken from its app by the pointer.
     Carried(isize),
     Menu(Menu),
@@ -67,6 +71,8 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     Group(u32),
+    /// One of the things chosen of a folder: the pin and the path.
+    Link(String, String),
     StartApp(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
@@ -177,6 +183,8 @@ pub enum Act {
     MoveTo(String, Island),
     /// Give files an island of their own, or not.
     FilesApart(bool),
+    /// Have a path in the panel of a pinned folder, or not.
+    Link(String, String),
     /// Have the Recycle Bin on the bar, or not.
     Bin(bool),
     EmptyBin,
@@ -441,6 +449,10 @@ pub struct State {
     /// What came of asking for each calendar, by address.
     pub calendars: HashMap<String, crate::jobs::Health>,
     pub own: Vec<OwnEvent>,
+    /// Those of the pins, and of what was chosen in them, that are folders.
+    pub folders: HashSet<String>,
+    /// What is in the folder one is choosing from: its pin and, once it was read, the paths.
+    pub inside: Option<(String, Vec<(String, bool)>)>,
     /// Something is in the Recycle Bin.
     pub bin: bool,
     pub todos: Vec<Todo>,
@@ -541,6 +553,8 @@ impl State {
             events: vec![],
             calendars: HashMap::new(),
             own: vec![],
+            folders: HashSet::new(),
+            inside: None,
             bin: false,
             todos: vec![],
             stash: Default::default(),
@@ -627,6 +641,17 @@ impl State {
             return a.name.clone();
         }
         self.names.get(id).cloned().unwrap_or_else(|| os::util::file_stem(id))
+    }
+    /// What was chosen of a folder.
+    pub fn links(&self, pin: &str) -> &[String] {
+        self.cfg.bar.links.get(pin).map_or(&[], |v| v)
+    }
+    pub fn link_name(&self, path: &str) -> String {
+        if self.folders.contains(path) {
+            folders::name(path).to_string()
+        } else {
+            os::util::file_stem(path)
+        }
     }
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)

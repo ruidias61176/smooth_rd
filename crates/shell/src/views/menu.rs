@@ -64,6 +64,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             } else if !open {
                 v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
             }
+            if st.folders.contains(id) {
+                v.push(i(g::EDIT, tr("Choose what it shows…"), Act::Open(What::Choose(id.clone()))));
+                if !st.links(id).is_empty() {
+                    let pin = id.clone();
+                    v.push(i(g::RESTART, tr("Show the whole folder again"), Act::Set(Rc::new(move |c| drop(c.bar.links.remove(&pin))))));
+                }
+            }
             if !game && id != APP_ID && !smooth_core::tasks::document(id) {
                 v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
             }
@@ -96,6 +103,20 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                     v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
                 }
             }
+            v
+        }
+        Menu::Link(pin, path) => {
+            let mut v = vec![];
+            if !st.gone.contains(path) {
+                v = vec![i(g::WINDOW, tr("Open"), Act::Launch(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone()))];
+                v.push(if st.cfg.bar.icons.contains_key(path) {
+                    i(g::RESTART, tr("Original icon"), Act::ResetIcon(path.clone()))
+                } else {
+                    i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(path.clone()))
+                });
+                v.push(None);
+            }
+            v.push(i(g::CLOSE, tr("Take out of here"), Act::Link(pin.clone(), path.clone())));
             v
         }
         Menu::Group(id) => {

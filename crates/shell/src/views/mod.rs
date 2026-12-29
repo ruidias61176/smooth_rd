@@ -59,6 +59,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Weather => tr("Weather").into(),
         What::Windows(id) => st.app_name(id),
         What::Group(id) => st.group(*id).map_or(String::new(), |g| st.group_name(g)),
+        What::Links(p) | What::Choose(p) => st.app_name(p),
         What::Carried(w) => st.wins.iter().find(|x| x.hwnd == *w).map_or(String::new(), |x| x.title.clone()),
         What::Settings(_) => tr("Settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),
@@ -96,7 +97,7 @@ pub fn topics(w: &What) -> u32 {
         What::Weather => WEATHER,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
         What::Carried(_) => APPS | ICONS,
-        What::Group(_) => APPS | ICONS | EDIT | VIEW,
+        What::Group(_) | What::Links(_) | What::Choose(_) => APPS | ICONS | EDIT | VIEW,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
@@ -167,7 +168,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
-        What::Widget(_) | What::Weather | What::Windows(_) | What::Group(_) => widgets::size(st, ctx, w),
+        What::Widget(_) | What::Weather | What::Windows(_) | What::Group(_) | What::Links(_) | What::Choose(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
@@ -192,7 +193,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
-        What::Widget(_) | What::Weather | What::Windows(_) | What::Group(_) => 24.0,
+        What::Widget(_) | What::Weather | What::Windows(_) | What::Group(_) | What::Links(_) | What::Choose(_) => 24.0,
         _ => 28.0,
     }
 }
@@ -211,7 +212,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
-        What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) | What::Group(_) => widgets::draw(ui, w),
+        What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) | What::Group(_) | What::Links(_) | What::Choose(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
         What::Tip(t) => {
             let mut a = ui.p.area();
@@ -235,7 +236,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
         What::Update => update::body(ui),
-        What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
+        What::Widget(_) | What::Weather | What::Windows(_) | What::Choose(_) => widgets::body(ui, w),
         _ => {}
     }
 }

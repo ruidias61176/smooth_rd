@@ -77,6 +77,10 @@ pub enum Msg {
     Failed(String),
     /// Which pinned files are not there, and shortcuts that have a copy now: before and after.
     Checked(Vec<String>, Vec<(String, String)>),
+    /// Which of them are folders.
+    Folders(Vec<String>),
+    /// What is in a pinned folder.
+    Inside(String, Result<Vec<(String, bool)>, String>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -367,10 +371,30 @@ pub fn describe(link: &Link, exe: String) {
     });
 }
 /// See whether pinned files are still there, and keep copies of shortcuts. A drive may be slow to answer.
+/// The folder behind a pin, which may be a shortcut to it.
+pub fn behind(pin: &str) -> String {
+    if pin.to_lowercase().ends_with(".lnk") {
+        os::apps::link_target(pin).unwrap_or_default()
+    } else {
+        pin.to_string()
+    }
+}
+pub fn inside(link: &Link, pin: String) {
+    let link = link.clone();
+    thread("inside", move || {
+        let dir = behind(&pin);
+        let r = os::folder::read(&dir, false).map_err(|e| e.to_string()).map(|mut v| {
+            smooth_core::folders::sort(&mut v, Default::default(), false);
+            v.into_iter().map(|e| (smooth_core::folders::join(&dir, &e.name), e.folder)).collect()
+        });
+        link.send(Msg::Inside(pin, r));
+    });
+}
 pub fn check_pins(link: &Link, pins: Vec<String>) {
     let link = link.clone();
     thread("pins", move || {
         let gone = pins.iter().filter(|p| os::apps::lost(p)).cloned().collect();
+        link.send(Msg::Folders(pins.iter().filter(|p| std::path::Path::new(&behind(p)).is_dir()).cloned().collect()));
         let kept = pins.into_iter().filter_map(|p| crate::shortcuts::keep(&p).map(|k| (p, k))).collect();
         link.send(Msg::Checked(gone, kept));
     });

@@ -43,19 +43,26 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
             Act::Open(w) => {
-                let from = matches!(w, What::Windows(_) | What::Group(_)).then_some(at.from);
+                let from = matches!(w, What::Windows(_) | What::Group(_) | What::Links(_)).then_some(at.from);
+                // Its button is what it belongs to, wherever the menu was.
+                let from = match &w {
+                    What::Choose(p) => self.button_place(at.monitor, p).or(from),
+                    _ => from,
+                };
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(Island::Apps | Island::Files) | What::Group(_))).then_some(at.from);
+                    let from =
+                        (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(Island::Apps | Island::Files) | What::Group(_) | What::Links(_))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
             Act::Close => self.close(true),
 
+            Act::App(id) if !self.st.links(&id).is_empty() => self.act(Act::Toggle(What::Links(id)), at),
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.open_app(id),
@@ -102,6 +109,16 @@ impl App {
                 let from = self.button_place(at.monitor, &format!("group:{id}")).unwrap_or(at.from);
                 self.open(What::Group(id), Some(at.monitor), Some(from));
                 self.set_field(Some(Field::Group(id)));
+            }
+            Act::Link(pin, path) => {
+                let same = |p: &String| smooth_core::folders::same(p, &path);
+                self.set(|c| {
+                    let v = c.bar.links.entry(pin).or_default();
+                    match v.iter().position(same) {
+                        Some(i) => drop(v.remove(i)),
+                        None => v.push(path.clone()),
+                    }
+                });
             }
             Act::Bin(on) => {
                 use smooth_core::folders::BIN_ID;
@@ -630,6 +647,11 @@ impl App {
             let spot = bar.page.out.spots.iter().find(|s| s.drag.as_deref() == Some(key))?;
             Some(spot.r.offset(bar.rect.x, bar.rect.y))
         })
+    }
+    /// More for the panel of a folder; they stay where they are.
+    pub fn add_links(&mut self, pin: &str, files: Vec<String>) {
+        let new: Vec<String> = files.into_iter().filter(|f| f.contains(":\\")).map(|f| crate::shortcuts::keep(&f).unwrap_or(f)).collect();
+        self.set(|c| c.bar.links.entry(pin.into()).or_default().extend(new));
     }
     /// Files and folders dropped on one of these islands stay there.
     pub fn pin_files(&mut self, files: Vec<String>, to: Island) {

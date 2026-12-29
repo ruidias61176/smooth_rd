@@ -475,7 +475,8 @@ pub fn button(st: &State, id: &str) -> (String, Act, Menu, Drawn) {
     };
     let Some(g) = smooth_core::groups::find(&st.cfg.bar.groups, id) else {
         let name = st.app_name(id);
-        return (name.clone(), Act::App(id.into()), Menu::App(id.into()), picture(id, name));
+        let act = if st.links(id).is_empty() { Act::App(id.into()) } else { Act::Toggle(What::Links(id.into())) };
+        return (name.clone(), act, Menu::App(id.into()), picture(id, name));
     };
     let name = st.group_name(g);
     // It can have a picture of its own.

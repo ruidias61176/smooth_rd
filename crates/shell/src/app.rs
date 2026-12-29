@@ -657,7 +657,8 @@ impl App {
                 }
             }
             Tick::Pins => {
-                let pins: Vec<String> = self.st.pins().iter().filter(|p| p.contains(":\\")).cloned().collect();
+                let of_folders = self.st.cfg.bar.links.values().flatten();
+                let pins: Vec<String> = self.st.pins().iter().chain(of_folders).filter(|p| p.contains(":\\")).cloned().collect();
                 if !pins.is_empty() || !self.st.gone.is_empty() {
                     jobs::check_pins(&self.link, pins);
                 }
@@ -1145,6 +1146,28 @@ impl App {
                     self.set(|c| kept.iter().for_each(|(old, new)| c.rename_pin(old, new)));
                 }
             }
+            Msg::Folders(v) => {
+                let v = v.into_iter().collect();
+                if v != st.folders {
+                    st.folders = v;
+                    self.dirty |= topic::APPS;
+                }
+            }
+            Msg::Inside(pin, r) => {
+                if self.panel() != Some(&What::Choose(pin.clone())) {
+                    return;
+                }
+                match r {
+                    Ok(v) => {
+                        self.st.inside = Some((pin, v));
+                        self.dirty |= topic::VIEW;
+                    }
+                    Err(e) => {
+                        self.close(true);
+                        self.say(tr("That did not work"), &e);
+                    }
+                }
+            }
             Msg::Bin(full) => {
                 if full != st.bin {
                     st.bin = full;
@@ -1597,6 +1620,8 @@ impl App {
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) | What::Group(_) => Island::Apps,
+            What::Links(_) | What::Choose(_) if self.st.files_apart() => Island::Files,
+            What::Links(_) | What::Choose(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -1682,6 +1707,10 @@ impl App {
             What::Group(id) => {
                 let name = self.st.group(*id).map_or("", |g| &g.name);
                 self.st.drafts.insert(Field::Group(*id), TextBox::new(name));
+            }
+            What::Choose(pin) => {
+                self.st.inside = None;
+                jobs::inside(&self.link, pin.clone());
             }
             What::Update if self.st.update.release.is_none() => self.look_for_update(),
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
@@ -2142,6 +2171,12 @@ impl App {
         }
         if matches!(self.panel(), Some(What::Group(id)) if self.st.group(*id).is_none()) {
             self.close(true);
+        }
+        if matches!(self.panel(), Some(What::Links(p)) if self.st.links(p).is_empty()) {
+            self.close(true);
+        }
+        if was.bar.links != now.bar.links {
+            self.later(Tick::Pins, 300);
         }
         if was.bar.groups != now.bar.groups || was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();

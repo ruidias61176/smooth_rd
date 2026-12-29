@@ -8,10 +8,13 @@ those who use Smooth: what they will notice, in plain words.
 ### Novo
 
 - **Explorador do Smooth**: uma janela própria para as tuas pastas, em vez da do Windows. Abre por colunas, com pré-visualização de imagens,
-  PDF e texto, separadores, favoritos, cores nas pastas e pesquisa nas subpastas. Está na barra e abre também quando carregas numa pasta
+  PDF e texto, separadores, favoritos, cores nas pastas e pesquisa nas subpastas. As
+  pastas com ícone próprio aparecem com ele. Está na barra e abre também quando carregas numa pasta
   fixa. O Explorador do Windows continua lá: desligas isto em Definições → Barra → As pastas abrem no Smooth.
 - **Duas pastas** lado a lado, para copiar e mover de uma para a outra, com progresso, cancelar e anular (Ctrl+Z). Eliminar vai para a
   Reciclagem. É o Windows que faz o trabalho e que pergunta antes de substituir alguma coisa.
+- **Pastas que mostram só o que escolhes.** Com o botão direito numa pasta fixa, "Escolher o que mostra": o ícone passa a abrir um painel com
+  esses links e um botão para a pasta inteira. Larga ficheiros ou pastas em cima do ícone para acrescentar mais. Nada é copiado nem movido.
 - **Reciclagem** na ilha dos ficheiros. O ícone muda quando está cheia, e podes escolher os dois. Larga ficheiros em cima para os eliminar;
   o botão direito permite esvaziá-la.
 - **No Ambiente de Trabalho**: relógio, data, próximos eventos e tarefas, atrás das janelas. Liga-se em Definições → No Ambiente de Trabalho,

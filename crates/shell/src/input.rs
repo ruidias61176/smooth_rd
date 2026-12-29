@@ -1190,14 +1190,20 @@ impl App {
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].point(x, y);
                 let hit = self.screens[n].hit(&self.st, x, y);
-                let bin = hit.as_ref().and_then(|(s, p)| self.screens[n].spot(*s, (*p)?)).is_some_and(|(s, _)| s.drag.as_deref() == Some(folders::BIN_ID));
-                let over = bin.then(|| folders::BIN_ID.to_string());
+                // The Recycle Bin, a folder that shows only some things, or the open panel of one.
+                let key = hit.as_ref().and_then(|(s, p)| self.screens[n].spot(*s, (*p)?)).and_then(|(s, _)| s.drag.clone());
+                let panel = match (&hit, self.panel()) {
+                    (Some((Slot::Pop | Slot::Sheet, _)), Some(What::Links(p))) => Some(p.clone()),
+                    _ => None,
+                };
+                let over = key.filter(|k| k == folders::BIN_ID || !self.st.links(k).is_empty()).or(panel);
+                let taken = over.is_some();
                 if self.st.joining != over {
                     self.st.joining = over;
                     self.dirty |= topic::APPS;
                 }
                 self.pinning(match hit {
-                    _ if bin => None,
+                    _ if taken => None,
                     Some((Slot::Bar(i), _)) if i.holds_buttons() => Some(i),
                     _ => None,
                 });
@@ -1226,10 +1232,13 @@ impl App {
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
         let to = self.st.pinning;
-        if self.st.joining.take().is_some_and(|j| j == folders::BIN_ID) {
+        if let Some(key) = self.st.joining.take() {
             self.dirty |= topic::APPS;
-            if !files.is_empty() {
+            if files.is_empty() {
+            } else if key == folders::BIN_ID {
                 crate::jobs::throw_away(&self.link, files);
+            } else {
+                self.add_links(&key, files);
             }
             return self.after(Tick::Unhover, 350);
         }

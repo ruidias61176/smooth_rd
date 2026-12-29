@@ -22,6 +22,8 @@ pub struct Entry {
     pub hidden: bool,
     /// Only a mark of it is on this disk; reading it would fetch it from the network.
     pub away: bool,
+    /// Marked the way Windows marks folders that may have a picture of their own.
+    pub marked: bool,
 }
 
 // Paths.

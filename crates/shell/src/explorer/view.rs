@@ -117,11 +117,29 @@ impl V<'_, '_> {
     fn folder_colour(&self, path: &str) -> Color {
         rgb(f::folder_colour(&self.m.kept.colours, path))
     }
+    /// The picture somebody gave to this folder, once it is there.
+    fn own(&self, path: &str, marked: bool) -> Option<std::rc::Rc<smooth_compose::Bitmap>> {
+        if !marked {
+            return None;
+        }
+        let key = format!("own:{path}");
+        let have = self.m.pics.borrow().get(&key).cloned();
+        if have.is_none() {
+            self.m.wanted.borrow_mut().push(key);
+        }
+        have.flatten()
+    }
+    fn folder(&self, r: Rect, path: &str, marked: bool, col: Color) {
+        match self.own(path, marked) {
+            Some(b) => self.p.image_fit(&b, r.center(r.w.max(r.h) + 1.0, r.w.max(r.h) + 1.0), col.a),
+            None => folder(self.p, r, col),
+        }
+    }
     /// The small picture before a name.
     fn symbol(&self, r: Rect, path: &str, e: &Entry) {
         let fade = if e.hidden || self.m.cut.contains(path) { 0.45 } else { 1.0 };
         if e.folder {
-            return folder(self.p, r, self.folder_colour(path).alpha(fade));
+            return self.folder(r, path, e.marked, self.folder_colour(path).alpha(fade));
         }
         let k = f::kind(&e.name);
         if k == Kind::Program {
@@ -229,7 +247,7 @@ fn top(v: &mut V, a: Rect) {
         if on || hot || m.drop.as_deref() == Some(at) {
             v.p.fill(b, 10.0, if on { c.track } else { c.glow });
         }
-        folder(v.p, rect(b.x + 12.0, b.cy() - 7.0, 17.0, 14.0), v.folder_colour(at));
+        v.folder(rect(b.x + 12.0, b.cy() - 7.0, 17.0, 14.0), at, true, v.folder_colour(at));
         let close = w > 90.0;
         v.text(&name, rect(b.x + 38.0, b.y, w - 38.0 - if close { 32.0 } else { 6.0 }, b.h), 13.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
         v.spot(b, hit);
@@ -369,7 +387,7 @@ fn sides(v: &mut V, mut a: Rect) {
         if over {
             v.p.stroke(r, 9.0, 1.5, c.accent);
         }
-        let e = Entry { name: f::name(path).into(), folder: dir, ..Default::default() };
+        let e = Entry { name: f::name(path).into(), folder: dir, marked: dir, ..Default::default() };
         v.symbol(rect(r.x + 8.0, r.cy() - 7.5, 18.0, 15.0), path, &e);
         v.text(name, rect(r.x + 36.0, r.y, r.w - 42.0, r.h), TEXT, 400, c.text);
         v.spot(r, hit);
@@ -502,7 +520,7 @@ fn rows(v: &mut V, n: usize, a: Rect, dir: &str, way: Option<&str>, front: bool,
         let sym = rect(r.x + 8.0, r.cy() - 7.5, 18.0, 15.0);
         // A symbol of the same colour as the row would be lost on it.
         if full && e.folder {
-            folder(v.p, sym, c.on_accent.alpha(0.75));
+            v.folder(sym, &path, e.marked, if v.own(&path, e.marked).is_some() { c.text } else { c.on_accent.alpha(0.75) });
         } else {
             v.symbol(sym, &path, e);
         }
@@ -619,7 +637,7 @@ fn pane(v: &mut V, i: usize, r: Rect) {
     let mut a = r;
     let mut h = a.cut_top(42.0).inset(12.0, 0.0);
     let f0 = h.cut_left(22.0);
-    folder(v.p, f0.center(19.0, 16.0), v.folder_colour(&at));
+    v.folder(f0.center(19.0, 16.0), &at, true, v.folder_colour(&at));
     h.cut_left(4.0);
     crumbs(v, h, i, &at);
     heads(v, a.cut_top(26.0));
@@ -714,7 +732,7 @@ fn preview(v: &mut V, r: Rect) {
     let keys = a.cut_bottom(96.0);
     let pic = a.cut_top((a.h * 0.52).clamp(120.0, 320.0));
     if e.folder {
-        folder(v.p, pic.center(110.0, 88.0), v.folder_colour(&path));
+        v.folder(pic.center(110.0, 88.0), &path, e.marked, v.folder_colour(&path));
     } else {
         let key = format!("{path}|{}", e.changed);
         match m.peek.as_ref().filter(|p| p.0 == key).and_then(|p| p.1.as_ref()) {

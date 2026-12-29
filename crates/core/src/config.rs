@@ -236,6 +236,8 @@ pub struct Bar {
     pub groups: Vec<crate::groups::Group>,
     /// The pins that belong on the island of files, when there is one.
     pub files: Vec<String>,
+    /// Folders among the pins that show only some of what is in them: the pin, and the paths its panel has.
+    pub links: BTreeMap<String, Vec<String>>,
 }
 
 impl Bar {
@@ -471,6 +473,7 @@ impl Default for Bar {
             tray_pins: vec![],
             groups: vec![],
             files: vec![],
+            links: BTreeMap::new(),
         }
     }
 }
@@ -569,6 +572,9 @@ impl Config {
         for id in lists.flatten().filter(|id| *id == old) {
             *id = new.into();
         }
+        if let Some(l) = b.links.remove(old) {
+            b.links.insert(new.into(), l);
+        }
         if let Some(icon) = b.icons.remove(old) {
             b.icons.insert(new.into(), icon);
         }
@@ -589,6 +595,11 @@ impl Config {
         crate::groups::repair(&mut self.bar.groups, self.bar.pins.as_deref());
         let (pins, mut once) = (self.bar.pins.as_deref().unwrap_or_default(), std::collections::HashSet::new());
         self.bar.files.retain(|f| pins.contains(f) && once.insert(f.clone()));
+        self.bar.links.retain(|k, v| {
+            let mut once = std::collections::HashSet::new();
+            v.retain(|p| once.insert(p.to_lowercase()));
+            !v.is_empty() && pins.contains(k)
+        });
         self.shots.prefix = crate::shots::clean_prefix(&self.shots.prefix);
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         for v in [&mut self.desk.x, &mut self.desk.y] {
@@ -635,6 +646,19 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    #[test]
+    fn a_folder_shows_only_what_was_chosen() {
+        let mut c = Config::default();
+        c.bar.pins = Some(vec!["box".into(), "x".into()]);
+        let v = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        c.bar.links = [("box".to_string(), v(&[r"D:\1_EV", r"d:\1_ev", r"D:\2_GF"])), ("x".into(), vec![]), ("gone".into(), v(&["a"]))].into();
+        let c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!(c.bar.links, [("box".to_string(), v(&[r"D:\1_EV", r"D:\2_GF"]))].into(), "each once, and nothing without a pin");
+        let mut c = c;
+        c.rename_pin("box", "kept");
+        c.repair();
+        assert_eq!(c.bar.links["kept"].len(), 2);
+    }
     #[test]
     fn round_trip() {
         let mut c = Config::default();
