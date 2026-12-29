@@ -78,6 +78,29 @@ fn walking_through_folders() {
     assert_eq!(b.m.t().place().at, a);
 }
 
+/// Desktop at the side is where it begins, not the drive it is on.
+#[test]
+fn it_begins_where_one_came_in() {
+    let mut b = Bench::new("top");
+    let a = join(&b.dir, "a");
+    b.m.usual = vec![b.dir.clone()];
+    b.m.settle();
+    assert_eq!(b.m.columns(), [b.dir.clone()]);
+    b.m.pick_for_test("a");
+    b.wait(|m| !m.list(&a).is_empty());
+    assert_eq!(b.m.columns(), [b.dir.clone(), a.clone()]);
+    // Into another of the places: the way there stays.
+    b.m.usual.push(a.clone());
+    b.key(VK_RIGHT);
+    assert_eq!(b.m.columns()[..2], [b.dir.clone(), a.clone()]);
+    // Above it, only as far as one goes.
+    b.m.go(&b.dir);
+    b.key(VK_BACK);
+    let up = std::path::Path::new(&b.dir).parent().unwrap().to_string_lossy().into_owned();
+    b.wait(|m| !m.list(&up).is_empty());
+    assert_eq!(b.m.columns(), [up, b.dir.clone()]);
+}
+
 #[test]
 fn letters_find_names_and_the_search_goes_down() {
     let mut b = Bench::new("find");

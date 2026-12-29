@@ -3,6 +3,18 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.1
+
+### Corrigido
+
+- O ícone da Reciclagem muda quando fica vazia ou cheia. Restos de um Windows antigo num disco faziam-na parecer sempre cheia.
+- No Explorador do Smooth, as colunas e o caminho começam na pasta em que entras, como o Ambiente de Trabalho ou as Transferências, e não
+  no disco. A seta para cima continua a levar-te à pasta acima.
+
+### Melhor
+
+- No Ambiente de Trabalho, as tarefas têm título, separado do relógio, com um "+" para acrescentar mais.
+
 ## 0.6.0
 
 ### Novo

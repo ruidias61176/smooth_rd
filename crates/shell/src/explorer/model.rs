@@ -31,6 +31,8 @@ pub enum Mode {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Place {
     pub at: String,
+    /// Where the columns and the path begin: the folder one came in by.
+    pub top: String,
     pub picks: Picks,
     pub back: Vec<String>,
     pub forward: Vec<String>,
@@ -329,13 +331,32 @@ impl Model {
     /// The folders of the columns, from the drive to what is open in the last one.
     pub fn columns(&self) -> Vec<String> {
         let t = self.t();
-        let mut v = f::chain(&t.place().at);
+        let mut v = f::chain_from(&self.top(t.place()), &t.place().at);
         if t.seek.is_none() {
             if let Some((_, p)) = self.single().filter(|s| s.0.folder) {
                 v.push(p);
             }
         }
         v
+    }
+    pub fn top(&self, p: &Place) -> String {
+        if !p.top.is_empty() && f::within(&p.at, &p.top) {
+            p.top.clone()
+        } else {
+            self.home_place(&p.at)
+        }
+    }
+    /// The nearest of the places at the side that this folder is in, or its drive.
+    fn home_place(&self, at: &str) -> String {
+        let bar = self.on_bar.iter().filter(|b| b.2).map(|b| &b.1);
+        let near = self.favourites().iter().chain(&self.usual).chain(bar).filter(|p| f::within(at, p)).max_by_key(|p| p.len());
+        near.cloned().unwrap_or_else(|| f::chain(at).swap_remove(0))
+    }
+    /// Go there and begin there.
+    fn enter(&mut self, path: &str) {
+        self.go(path);
+        let p = self.t_mut().place_mut();
+        p.top = p.at.clone();
     }
     pub fn shown_name(&self, path: &str) -> String {
         self.names.get(&small(path)).cloned().unwrap_or_else(|| f::name(path).to_string())
@@ -403,7 +424,11 @@ impl Model {
     fn up(&mut self) {
         let at = self.t().place().at.clone();
         if let Some(dir) = f::parent(&at).map(str::to_string) {
+            let inside = f::within(&dir, &self.top(self.t().place()));
             self.go(&dir);
+            if !inside {
+                self.t_mut().place_mut().top = dir;
+            }
             self.t_mut().place_mut().picks = Picks::one(f::name(&at));
             self.follow.set(true);
         }
@@ -733,7 +758,12 @@ impl Model {
             }
             Msg::Go(p) => self.go(&p),
             Msg::Tab(dir, name) => {
+                let n = self.tabs.len();
                 self.add_tab(&dir);
+                if self.tabs.len() > n {
+                    let p = self.t_mut().place_mut();
+                    p.top = p.at.clone();
+                }
                 if let Some(n) = name {
                     self.pick_soon(dir, vec![n], false);
                 }
@@ -749,6 +779,16 @@ impl Model {
     pub fn settle(&mut self) {
         if self.tabs.is_empty() {
             return;
+        }
+        // Kept from here on, so that walking into another of the places at the side does not move the beginning.
+        if !self.usual.is_empty() {
+            for i in 0..2 {
+                let p = &self.t().places[i];
+                if !p.at.is_empty() {
+                    let top = self.top(p);
+                    self.t_mut().places[i].top = top;
+                }
+            }
         }
         let show = self.visible();
         for d in &show {
@@ -928,7 +968,7 @@ impl Model {
             Hit::EndSeek => self.end_seek(),
             Hit::Side(path, folder) => {
                 if folder {
-                    self.go(&path);
+                    self.enter(&path);
                 } else {
                     work::open(self.post.clone(), path);
                 }

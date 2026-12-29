@@ -76,6 +76,14 @@ pub fn chain(path: &str) -> Vec<String> {
     v.reverse();
     v
 }
+/// The same, but beginning at `top` if the path is in it.
+pub fn chain_from(top: &str, path: &str) -> Vec<String> {
+    let mut v = chain(path);
+    if !top.is_empty() && within(path, top) {
+        v.retain(|p| within(p, top));
+    }
+    v
+}
 pub fn same(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
@@ -415,6 +423,8 @@ mod tests {
         assert_eq!((parent(r"\\s\p\a"), parent(r"\\s\p"), parent(r"\\s")), (Some(r"\\s\p"), None, None));
         assert_eq!((name(r"C:\a\b"), name(r"C:\"), name(r"\\s\p")), ("b", "C:", r"\\s\p"));
         assert_eq!(chain(r"C:\a\b"), [r"C:\", r"C:\a", r"C:\a\b"]);
+        assert_eq!(chain_from(r"c:\A", r"C:\a\b"), [r"C:\a", r"C:\a\b"]);
+        assert_eq!((chain_from(r"C:\x", r"C:\a"), chain_from("", r"C:\a")), (chain(r"C:\a"), chain(r"C:\a")));
         assert_eq!((join(r"C:\", "a"), join(r"C:\a", "b")), (r"C:\a".into(), r"C:\a\b".into()));
         assert!(within(r"C:\A\b", r"c:\a") && within(r"C:\a", r"C:\a") && !within(r"C:\ab", r"C:\a") && within(r"C:\a", r"C:\"));
         assert!(same_drive(r"C:\a", r"c:\b\c") && !same_drive(r"C:\a", r"D:\a") && !same_drive(r"\\s\p\a", r"\\s\q\a"));

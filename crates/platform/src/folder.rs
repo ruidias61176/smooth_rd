@@ -94,13 +94,23 @@ fn fixed(path: &str) -> bool {
     path.get(1..3) == Some(":\\") && unsafe { GetDriveTypeW(&HSTRING::from(&path[..3])) } == FIXED
 }
 
-/// Whether something is in the Recycle Bin. Asking Windows makes it read all of it; a look at the names is enough. The folders
-/// of other people cannot be read.
+/// Whether something is in the Recycle Bin of this user. Windows reads all of it to say so.
 pub fn bin_full() -> bool {
-    crate::stats::fixed().into_iter().any(|l| {
+    let mut i = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, ..Default::default() };
+    unsafe { SHQueryRecycleBinW(None, &mut i).is_ok() && i.i64NumItems > 0 }
+}
+/// Another number whenever something comes into the bin or leaves it. It costs next to nothing, but cannot say whose things those
+/// are: what an earlier Windows left on a disk is there as well.
+pub fn bin_mark() -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    for l in crate::stats::fixed() {
         let people = std::fs::read_dir(format!("{l}:\\$Recycle.Bin")).into_iter().flatten().flatten();
-        people.filter_map(|p| std::fs::read_dir(p.path()).ok()).any(|mut d| d.any(|f| f.is_ok_and(|f| f.file_name().to_string_lossy().starts_with("$R"))))
-    })
+        for f in people.filter_map(|p| std::fs::read_dir(p.path()).ok()).flatten().flatten() {
+            f.file_name().hash(&mut h);
+        }
+    }
+    h.finish()
 }
 /// Windows asks first.
 pub fn empty_bin() -> bool {

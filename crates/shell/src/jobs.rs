@@ -308,12 +308,14 @@ pub fn apps(link: &Link) {
 pub fn bin(link: &Link) {
     let link = link.clone();
     thread("bin", move || {
-        let mut was = None;
+        let (mut was, mut n) = (None, 0u8);
         loop {
-            let now = os::folder::bin_full();
-            if was != Some(now) {
+            let now = os::folder::bin_mark();
+            // Now and then in any case: disks come and go.
+            n = (n + 1) % 20;
+            if was != Some(now) || n == 0 {
                 was = Some(now);
-                link.send(Msg::Bin(now));
+                link.send(Msg::Bin(os::folder::bin_full()));
             }
             std::thread::sleep(std::time::Duration::from_secs(3));
         }

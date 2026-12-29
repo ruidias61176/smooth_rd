@@ -326,7 +326,7 @@ fn bar(v: &mut V, a: Rect) {
         v.p.unclip();
         v.p.stroke(r, 12.0, 1.0, c.accent.alpha(0.7));
     } else {
-        crumbs(v, rect(r.x + 8.0, r.y, r.w - 24.0, r.h), 0, &p.at);
+        crumbs(v, rect(r.x + 8.0, r.y, r.w - 24.0, r.h), t.side, &p.at);
     }
 }
 
@@ -334,7 +334,7 @@ fn bar(v: &mut V, a: Rect) {
 fn crumbs(v: &mut V, r: Rect, side: usize, path: &str) {
     let (m, c) = (v.m, v.c);
     const GAP: f32 = 14.0;
-    let all = f::chain(path);
+    let all = f::chain_from(&m.top(&m.t().places[side]), path);
     let last = all.len() - 1;
     let wide: Vec<(String, f32)> = all
         .iter()
@@ -354,7 +354,7 @@ fn crumbs(v: &mut V, r: Rect, side: usize, path: &str) {
         let (n, w) = &wide[i];
         let b = rect(x, r.cy() - 13.0, w.min(r.right() - x), 26.0);
         let hit = Hit::Crumb(side, all[i].clone());
-        if v.hot(&hit) || m.drop.as_deref().is_some_and(|d| d == all[i]) && v.hot(&hit) {
+        if v.hot(&hit) {
             v.p.fill(b, 7.0, c.track);
         }
         v.text(n, rect(b.x + 6.0, b.y, b.w - 8.0, b.h), TEXT, if i == last { 600 } else { 400 }, if i == last { c.text } else { c.dim });

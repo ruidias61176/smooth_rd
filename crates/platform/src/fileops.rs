@@ -314,8 +314,11 @@ mod tests {
         assert_eq!(there(&a), ["Nova", "dir"]);
         // Some computers have no Recycle Bin.
         if let Some(d) = gone {
+            assert!(crate::folder::bin_full());
+            let was = crate::folder::bin_mark();
             run(Op::Undo(d));
             assert_eq!(std::fs::read(a.join("x.txt")).unwrap(), b"x");
+            assert_ne!(crate::folder::bin_mark(), was);
         }
         std::fs::remove_dir_all(base).unwrap();
     }

@@ -37,6 +37,8 @@ enum Do {
     Home(Date),
     Link(String),
     Tick(usize),
+    /// All that is to do.
+    List,
     Add,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +50,8 @@ enum Look {
     Event(String),
     /// Whether it is done, and its priority.
     Todo(bool, u8),
+    /// Above the things to do, with a plus.
+    Section,
     Quiet,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -102,13 +106,15 @@ fn lines(st: &State) -> Vec<Line> {
     }
     if d.todo {
         let open: Vec<usize> = smooth_core::store::todo_order(&st.todos, st.cfg.home.todo_by).into_iter().filter(|i| !st.todos[*i].done || st.todos[*i].day == today).collect();
-        for (n, i) in open.iter().take(TODOS).enumerate() {
+        add(tr("To do").to_uppercase(), Look::Section, 22.0, Do::Add);
+        for i in open.iter().take(TODOS) {
             let t = &st.todos[*i];
-            add(t.text.clone(), Look::Todo(t.done, t.level), if n == 0 { 12.0 } else { 0.0 }, Do::Tick(*i));
+            add(t.text.clone(), Look::Todo(t.done, t.level), 0.0, Do::Tick(*i));
         }
         let more = open.len().saturating_sub(TODOS);
-        let text = if more > 0 { tr("{} more").replace("{}", &more.to_string()) } else { tr("Add a to-do").to_string() };
-        add(text, Look::Quiet, if open.is_empty() { 12.0 } else { 0.0 }, Do::Add);
+        if more > 0 {
+            add(tr("{} more").replace("{}", &more.to_string()), Look::Quiet, 0.0, Do::List);
+        }
     }
     v
 }
@@ -117,6 +123,7 @@ fn height(l: &Look) -> f32 {
         Look::Big => 76.0,
         Look::Head => 28.0,
         Look::Year => 26.0,
+        Look::Section => 30.0,
         _ => 25.0,
     }
 }
@@ -130,6 +137,7 @@ fn size(st: &State, sh: &Shared, v: &[Line]) -> (f32, f32) {
         Look::Event(at) => small(at) + 10.0 + small(&l.text),
         Look::Todo(..) => 24.0 + small(&l.text),
         Look::Quiet => small(&l.text),
+        Look::Section => small(&l.text) + 26.0,
     });
     let w = w.fold(120.0, f32::max).min(420.0) + 2.0 * PAD + 4.0;
     let h = v.iter().map(|l| l.gap + height(&l.look)).sum::<f32>() + 2.0 * PAD;
@@ -191,6 +199,16 @@ fn draw(p: &mut Painter, st: &State, v: &[Line]) -> Vec<(Rect, Do)> {
             Look::Head => write(p, &d.font, &l.text, r, 21.0, 500, ink, align),
             Look::Year => write(p, &d.font, &l.text, r, 21.0, 500, ink.alpha(0.6), align),
             Look::Quiet => write(p, "", &l.text, r, SMALL, 400, ink.alpha(0.6), align),
+            Look::Section => {
+                let first = p.measure(&l.text, 13.0 * k, 700) + 8.0 * k;
+                let x = start(first + 18.0 * k);
+                write(p, "", &l.text, rect(x, r.y, first, r.h), 13.0, 700, ink.alpha(0.8), Align::Left);
+                let b = rect(x + first, r.cy() - 9.0 * k, 18.0 * k, 18.0 * k);
+                p.fill(b, 6.0 * k, c.accent);
+                for (w, h) in [(9.0, 1.8), (1.8, 9.0)] {
+                    p.fill(b.center(w * k, h * k), 0.9 * k, c.on_accent);
+                }
+            }
             Look::Event(at) => {
                 let first = wide(p, at) + 10.0 * k;
                 let x = start(first + wide(p, &l.text) + 2.0);
@@ -414,6 +432,10 @@ impl App {
                         });
                     }
                     Do::Tick(i) => self.check_off(i),
+                    Do::List => {
+                        self.st.tab = Tab::Todo;
+                        self.open(What::Home, None, None);
+                    }
                     Do::Add => {
                         self.st.tab = Tab::Todo;
                         self.open(What::Home, None, None);
@@ -438,6 +460,8 @@ mod tests {
         st.todos = vec![todo("Water the plants", 0, false), todo("Send the invoice", 3, false), todo("Done", 0, true)];
         let v = lines(&st);
         let todos: Vec<&str> = v.iter().filter(|l| matches!(l.look, Look::Todo(..))).map(|l| l.text.as_str()).collect();
+        let head = v.iter().position(|l| l.look == Look::Section).unwrap();
+        assert!(matches!(v[head + 1].look, Look::Todo(..)) && v[head].act == Do::Add, "adding comes first");
         assert_eq!(todos, ["Send the invoice", "Water the plants", "Done"]);
         assert!(v.iter().filter(|l| matches!(l.look, Look::Event(_))).count() <= EVENTS);
         let clock = &v[0].text;
