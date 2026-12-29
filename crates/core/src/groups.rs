@@ -25,6 +25,13 @@ pub fn button_of(groups: &[Group], app: &str) -> String {
     groups.iter().find(|g| g.apps.iter().any(|a| a == app)).map_or(app.into(), Group::key)
 }
 /// The apps behind a button.
+/// `id` takes the place of the one at `to`; the others make room.
+pub fn put(list: &mut Vec<String>, id: &str, to: usize) -> bool {
+    let Some(from) = list.iter().position(|x| x == id).filter(|f| *f != to && to < list.len()) else { return false };
+    let x = list.remove(from);
+    list.insert(to, x);
+    true
+}
 pub fn members(groups: &[Group], key: &str) -> Vec<String> {
     find(groups, key).map_or(vec![key.into()], |g| g.apps.clone())
 }
@@ -161,5 +168,13 @@ mod tests {
         let mut all = vec![g(1, "a b")];
         repair(&mut all, None);
         assert!(all.is_empty(), "nobody has arranged anything yet");
+    }
+    #[test]
+    fn a_new_place_in_the_group() {
+        let mut v: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
+        assert!(put(&mut v, "a", 2) && v.concat() == "bcad");
+        assert!(put(&mut v, "d", 0) && v.concat() == "dbca");
+        assert!(!put(&mut v, "d", 0) && !put(&mut v, "x", 1) && !put(&mut v, "a", 9));
+        assert_eq!(v.concat(), "dbca");
     }
 }

@@ -243,6 +243,8 @@ pub struct Bar {
     /// Folders among the pins that show only some of what is in them: the pin, and the paths its panel has.
     pub links: BTreeMap<String, Vec<String>>,
     pub start: StartIcon,
+    /// What the user calls things on the bar, by id or path.
+    pub names: BTreeMap<String, String>,
 }
 
 impl Bar {
@@ -480,6 +482,7 @@ impl Default for Bar {
             files: vec![],
             links: BTreeMap::new(),
             start: StartIcon::Spiral,
+            names: BTreeMap::new(),
         }
     }
 }
@@ -581,6 +584,9 @@ impl Config {
         if let Some(l) = b.links.remove(old) {
             b.links.insert(new.into(), l);
         }
+        if let Some(name) = b.names.remove(old) {
+            b.names.insert(new.into(), name);
+        }
         if let Some(icon) = b.icons.remove(old) {
             b.icons.insert(new.into(), icon);
         }
@@ -601,6 +607,7 @@ impl Config {
         crate::groups::repair(&mut self.bar.groups, self.bar.pins.as_deref());
         let (pins, mut once) = (self.bar.pins.as_deref().unwrap_or_default(), std::collections::HashSet::new());
         self.bar.files.retain(|f| pins.contains(f) && once.insert(f.clone()));
+        self.bar.names.retain(|_, n| !n.trim().is_empty());
         self.bar.links.retain(|k, v| {
             let mut once = std::collections::HashSet::new();
             v.retain(|p| once.insert(p.to_lowercase()));
@@ -661,9 +668,11 @@ mod tests {
         let c = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert_eq!(c.bar.links, [("box".to_string(), v(&[r"D:\1_EV", r"D:\2_GF"]))].into(), "each once, and nothing without a pin");
         let mut c = c;
+        c.bar.names = [("box".to_string(), "Work".to_string()), ("y".into(), " ".into())].into();
         c.rename_pin("box", "kept");
         c.repair();
         assert_eq!(c.bar.links["kept"].len(), 2);
+        assert_eq!(c.bar.names, [("kept".to_string(), "Work".to_string())].into());
     }
     #[test]
     fn round_trip() {

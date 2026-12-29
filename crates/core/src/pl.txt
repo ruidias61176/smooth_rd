@@ -661,3 +661,5 @@ Dots = Kropki
 Its icon = Ikona
 A picture of your own = Własny obraz
 PNG, ICO or JPG = PNG, ICO lub JPG
+Its name = Nazwa
+Enter keeps it. Empty brings back “{}”. = Enter zapisuje. Puste przywraca „{}”.

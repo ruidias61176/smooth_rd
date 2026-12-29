@@ -40,6 +40,8 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize, Island),
     Island(Island),
+    /// One of an open group or folder, looking for a new place in it.
+    Tile(String, isize),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -145,6 +147,15 @@ impl App {
                         self.grab = Grab::Island(i);
                         self.drag_island(n, i, x);
                     }
+                    (Slot::Pop, Some(key)) if far > APP_DRAG => {
+                        let (place, list) = (*place, self.open_list());
+                        let Some(list) = list.filter(|l| l.contains(&key)) else { return };
+                        self.hide_tip();
+                        self.feel(n, Slot::Pop, place, None);
+                        self.st.sorting = Some(list);
+                        self.grab = Grab::Tile(key, h);
+                        self.drag_tile(n, x, y);
+                    }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
                         let Some((Act::Window(win), r)) = self.screens[n].spot(Slot::Pop, place).map(|(s, r)| (s.act.clone(), r)) else { return };
@@ -170,6 +181,7 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x, y),
+            Grab::Tile(..) => self.drag_tile(n, x, y),
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -478,6 +490,7 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _, row) => self.drop_app(n, &id, row),
+            Grab::Tile(..) => self.drop_tile(n),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -507,6 +520,11 @@ impl App {
                 self.pinning(None);
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id, row);
+                }
+            }
+            Grab::Tile(_, win) => {
+                if let Some(n) = self.index(win) {
+                    self.drop_tile(n);
                 }
             }
             Grab::Island(..) => {
@@ -566,13 +584,52 @@ impl App {
         }
     }
 
+    /// What the open group or folder shows.
+    fn open_list(&self) -> Option<Vec<String>> {
+        match self.panel()? {
+            What::Group(id) => self.st.group(*id).map(|g| g.apps.clone()),
+            What::Links(p) => Some(self.st.links(p).to_vec()),
+            _ => None,
+        }
+    }
+    fn drag_tile(&mut self, n: usize, x: f32, y: f32) {
+        let Grab::Tile(id, _) = &self.grab else { return };
+        let (id, scale) = (id.clone(), self.screens[n].scale);
+        let key = crate::views::widgets::tile_key(&id);
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Pop, |_, s| {
+            s.page.held = Some(key.clone());
+            s.page.carry(&key, x - s.rect.x, Some(y - s.rect.y), scale)
+        });
+        let Some(s) = self.screens[n].surface(Slot::Pop) else { return };
+        let over = s.page.out.spots.iter().find(|p| p.drag.is_some() && p.r.contains(x - s.rect.x, y - s.rect.y)).and_then(|p| p.drag.clone());
+        let Some(list) = &mut self.st.sorting else { return };
+        if let Some(to) = over.and_then(|o| list.iter().position(|l| *l == o)) {
+            if smooth_core::groups::put(list, &id, to) {
+                self.dirty |= topic::VIEW;
+            }
+        }
+    }
+    fn drop_tile(&mut self, n: usize) {
+        let _ = self.screens[n].with(&self.st, self.motion, Slot::Pop, |_, s| s.page.held = None);
+        self.dirty |= topic::VIEW;
+        let Some(new) = self.st.sorting.take() else { return };
+        if self.open_list().is_none_or(|old| old == new) {
+            return;
+        }
+        match self.panel().cloned() {
+            Some(What::Group(id)) => self.set(|c| c.bar.groups.iter_mut().filter(|g| g.id == id).for_each(|g| g.apps.clone_from(&new))),
+            Some(What::Links(p)) => self.set(|c| drop(c.bar.links.insert(p, new))),
+            _ => {}
+        }
+    }
+
     fn drag_app(&mut self, n: usize, x: f32, y: f32) {
         let Grab::App(id, _, row) = &self.grab else { return };
         let (id, row) = (id.clone(), *row);
         let scale = self.screens[n].scale;
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(row), |_, s| {
             s.page.held = Some(id.clone());
-            s.page.carry(&id, x - s.rect.x, scale)
+            s.page.carry(&id, x - s.rect.x, None, scale)
         });
         // Over the other island it is about to move there.
         let other = match self.screens[n].hit(&self.st, x, y) {

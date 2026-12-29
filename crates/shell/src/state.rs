@@ -49,6 +49,8 @@ pub enum What {
     Links(String),
     /// Choosing it.
     Choose(String),
+    /// A name of one's own for something on the bar.
+    Rename(String),
     /// A window, taken from its app by the pointer.
     Carried(isize),
     Menu(Menu),
@@ -135,6 +137,8 @@ pub enum Field {
     Clips,
     /// The name of a group on the bar.
     Group(u32),
+    /// The name of something else there: of `renaming`.
+    Rename,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -453,6 +457,9 @@ pub struct State {
     pub folders: HashSet<String>,
     /// What is in the folder one is choosing from: its pin and, once it was read, the paths.
     pub inside: Option<(String, Vec<(String, bool)>)>,
+    pub renaming: Option<String>,
+    /// The order in an open group while one of it is being dragged.
+    pub sorting: Option<Vec<String>>,
     /// Something is in the Recycle Bin.
     pub bin: bool,
     pub todos: Vec<Todo>,
@@ -555,6 +562,8 @@ impl State {
             own: vec![],
             folders: HashSet::new(),
             inside: None,
+            renaming: None,
+            sorting: None,
             bin: false,
             todos: vec![],
             stash: Default::default(),
@@ -631,7 +640,18 @@ impl State {
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
+    /// What the user calls it, or what it is called.
     pub fn app_name(&self, id: &str) -> String {
+        self.cfg.bar.names.get(id).cloned().unwrap_or_else(|| self.given_name(id))
+    }
+    /// As it is shown in an open group or folder.
+    pub fn arranged(&self, list: &[String]) -> Vec<String> {
+        match &self.sorting {
+            Some(s) if s.len() == list.len() && list.iter().all(|x| s.contains(x)) => s.clone(),
+            _ => list.to_vec(),
+        }
+    }
+    pub fn given_name(&self, id: &str) -> String {
         match id {
             folders::APP_ID => return tr("Smooth Explorer").into(),
             folders::BIN_ID => return tr("Recycle Bin").into(),
@@ -647,6 +667,9 @@ impl State {
         self.cfg.bar.links.get(pin).map_or(&[], |v| v)
     }
     pub fn link_name(&self, path: &str) -> String {
+        if let Some(n) = self.cfg.bar.names.get(path) {
+            return n.clone();
+        }
         if self.folders.contains(path) {
             folders::name(path).to_string()
         } else {

@@ -3,6 +3,14 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.2
+
+### Novo
+
+- **Mudar o nome** do que está nas ilhas, com o botão direito, também dentro dos grupos e das pastas com links escolhidos. O ficheiro ou a
+  aplicação ficam com o nome que tinham. Se deixares o nome vazio, volta ao original.
+- **Reorganizar os ícones dentro dos grupos**: abre o grupo e arrasta-os. Os primeiros quatro são os que se veem no botão.
+
 ## 0.6.1
 
 ### Corrigido

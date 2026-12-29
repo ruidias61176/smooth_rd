@@ -36,6 +36,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             let n = st.links(p).len().max(1);
             (n.clamp(3, 5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0 + NAME).min(max))
         }
+        What::Rename(_) => (340.0, 84.0),
         What::Choose(p) => {
             let n = choices(st, p).len().clamp(3, 10);
             (400.0, (n as f32 * CHOICE + 2.0 * PAD + 30.0 + 26.0 + 48.0).min(max))
@@ -77,8 +78,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let Some(g) = st.group(*id) else { return };
             let a = ui.p.area();
             ui.field(rect(12.0, 12.0, a.w - 24.0, 34.0), Field::Group(*id), tr("Name of the group"), Some(g::EDIT), 13.0);
-            for (n, app) in g.apps.iter().enumerate() {
-                tile(ui, n, NAME, app);
+            for (n, app) in st.arranged(&g.apps).iter().enumerate() {
+                tile(ui, n, NAME, app, true);
             }
             return;
         }
@@ -94,14 +95,21 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.p.icon(g::FOLDER, r.cut_left(16.0), 14.0, c.dim);
             r.cut_left(10.0);
             ui.text(&name, r, 13.0, 400, c.text);
-            for (n, path) in st.links(p).iter().enumerate() {
+            for (n, path) in st.arranged(st.links(p)).iter().enumerate() {
                 let draw = match st.icon(st.cfg.bar.icons.get(path).map_or(path, |i| i)) {
                     _ if st.gone.contains(path) => Drawn::Missing,
                     Some(b) => Drawn::Icon(b, 1.0),
                     None => Drawn::Letter(st.link_name(path)),
                 };
-                place(ui, n, NAME, &st.link_name(path), Act::Launch(path.clone()), Menu::Link(p.clone(), path.clone()), &draw);
+                place(ui, n, NAME, &st.link_name(path), Act::Launch(path.clone()), Menu::Link(p.clone(), path.clone()), draw, Some(path));
             }
+            return;
+        }
+        What::Rename(id) => {
+            let a = ui.p.area();
+            ui.field(rect(12.0, 12.0, a.w - 24.0, 34.0), Field::Rename, tr("Its name"), Some(g::EDIT), 13.0);
+            let hint = tr("Enter keeps it. Empty brings back “{}”.").replace("{}", &st.given_name(id));
+            ui.text(&hint, rect(24.0, 52.0, a.w - 48.0, 20.0), 12.0, 400, c.dim);
             return;
         }
         What::Choose(p) => {
@@ -208,7 +216,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let tasks = st.buttons_on(i, ui.ctx.monitor);
             let rest = &tasks[if file { ui.ctx.files } else { ui.ctx.apps }.min(tasks.len())..];
             for (n, t) in rest.iter().enumerate() {
-                tile(ui, n, 0.0, &t.id);
+                tile(ui, n, 0.0, &t.id, false);
             }
         }
         _ => {}
@@ -255,10 +263,10 @@ fn choose(ui: &mut Ui, pin: &str) {
 }
 
 /// An app or a group in a panel, five in a row.
-fn tile(ui: &mut Ui, n: usize, top: f32, id: &str) {
+fn tile(ui: &mut Ui, n: usize, top: f32, id: &str, moves: bool) {
     let (st, c) = (ui.st, ui.c);
     let (name, act, menu, draw) = button(st, id);
-    let r = place(ui, n, top, &name, act, menu, &draw);
+    let r = place(ui, n, top, &name, act, menu, draw, moves.then_some(id));
     let apps = smooth_core::groups::members(&st.cfg.bar.groups, id);
     let open: Vec<_> = st.tasks.iter().filter(|t| apps.contains(&t.id) && !t.windows.is_empty()).collect();
     if !open.is_empty() {
@@ -267,11 +275,26 @@ fn tile(ui: &mut Ui, n: usize, top: f32, id: &str) {
     }
 }
 
-fn place(ui: &mut Ui, n: usize, top: f32, name: &str, act: Act, menu: Menu, draw: &Drawn) -> Rect {
+/// What the picture of something in a group goes by.
+pub fn tile_key(id: &str) -> String {
+    format!("tile:{id}")
+}
+/// `moves`: it can be dragged to another place, and is known by this.
+#[allow(clippy::too_many_arguments)]
+fn place(ui: &mut Ui, n: usize, top: f32, name: &str, act: Act, menu: Menu, draw: Drawn, moves: Option<&str>) -> Rect {
     let c = ui.c;
     let r = rect(12.0 + (n % 5) as f32 * 84.0, 12.0 + top + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
-    ui.spot(r, name, 14.0, act).alt = Act::Open(What::Menu(menu));
-    draw_sprite(ui.p, &c, draw, rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
+    let s = ui.spot(r, name, 14.0, act);
+    s.alt = Act::Open(What::Menu(menu));
+    let pic = rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0);
+    match moves {
+        Some(id) => {
+            s.drag = Some(id.into());
+            s.pic = Some(tile_key(id));
+            ui.out.sprites.push(Sprite { key: tile_key(id), r: pic, draw, magnify: false, file: false });
+        }
+        None => draw_sprite(ui.p, &c, &draw, pic),
+    }
     ui.center(name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), 11.5, 400, c.text);
     r
 }
@@ -775,5 +798,19 @@ mod tests {
                 smooth_platform::image::save_png(&std::path::Path::new(&d).join(format!("folder-{name}.png")), &p).unwrap();
             }
         }
+    }
+    #[test]
+    fn names_of_ones_own_and_a_new_order() {
+        let mut st = example();
+        let v = |s: &[&str]| s.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let opera = r"C:\a\Opera Air N.exe";
+        assert_eq!(st.app_name(opera), "Opera Air N");
+        st.cfg.bar.names.insert(opera.into(), "Opera".into());
+        assert_eq!((st.app_name(opera), st.given_name(opera), st.link_name(opera)), ("Opera".into(), "Opera Air N".into(), "Opera".into()));
+        let list = v(&["a", "b", "c"]);
+        st.sorting = Some(v(&["c", "a", "b"]));
+        assert_eq!(st.arranged(&list), v(&["c", "a", "b"]));
+        st.sorting = Some(v(&["c", "a", "x"]));
+        assert_eq!(st.arranged(&list), list, "left over from another group");
     }
 }

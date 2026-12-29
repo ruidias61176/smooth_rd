@@ -45,6 +45,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if [BIN_ID, BIN_FULL].iter().any(|k| st.cfg.bar.icons.contains_key(*k)) {
                 v.push(i(g::RESTART, tr("Original icons"), Act::Set(Rc::new(|c| c.bar.icons.retain(|k, _| k != BIN_ID && k != BIN_FULL)))));
             }
+            v.push(i(g::EDIT, tr("Rename"), Act::Open(What::Rename(id.clone()))));
             v.push(None);
             v.push(i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())));
             v.extend(other_island(st, id));
@@ -82,6 +83,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(None);
             v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
+            v.push(i(g::EDIT, tr("Rename"), Act::Open(What::Rename(id.clone()))));
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
             if st.cfg.bar.groups.iter().any(|g| g.apps.contains(id)) {
                 let app = id.clone();
@@ -114,6 +116,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 } else {
                     i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(path.clone()))
                 });
+                v.push(i(g::EDIT, tr("Rename"), Act::Open(What::Rename(path.clone()))));
                 v.push(None);
             }
             v.push(i(g::CLOSE, tr("Take out of here"), Act::Link(pin.clone(), path.clone())));

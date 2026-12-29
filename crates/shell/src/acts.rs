@@ -47,9 +47,18 @@ impl App {
                 // Its button is what it belongs to, wherever the menu was.
                 let from = match &w {
                     What::Choose(p) => self.button_place(at.monitor, p).or(from),
+                    // In a group it is the group that has a button.
+                    What::Rename(id) => {
+                        let group = smooth_core::groups::find(&self.st.cfg.bar.groups, id).map(|g| g.key());
+                        self.button_place(at.monitor, group.as_ref().unwrap_or(id)).or(from)
+                    }
                     _ => from,
                 };
-                self.open(w, Some(at.monitor), from)
+                let naming = matches!(w, What::Rename(_));
+                self.open(w, Some(at.monitor), from);
+                if naming {
+                    self.set_field(Some(Field::Rename));
+                }
             }
             Act::Toggle(w) => {
                 if self.is_open(&w, at.monitor) && !self.soft {
@@ -823,6 +832,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
+            Field::Rename => self.close(true),
             Field::Name | Field::Font | Field::DeskFont | Field::Github | Field::Shots | Field::Group(_) => self.set_field(None),
         }
     }
@@ -834,6 +844,14 @@ impl App {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
             Field::DeskFont => self.set(|c| c.desk.font = t),
+            Field::Rename => {
+                let Some(id) = self.st.renaming.clone() else { return };
+                let own = !t.is_empty() && t != self.st.given_name(&id);
+                self.set(|c| match own {
+                    true => drop(c.bar.names.insert(id, t)),
+                    false => drop(c.bar.names.remove(&id)),
+                })
+            }
             Field::Group(id) => self.set(|c| c.bar.groups.iter_mut().filter(|g| g.id == id).for_each(|g| g.name = t.clone())),
             Field::Shots => self.set(|c| c.shots.prefix = t),
             Field::Github => {

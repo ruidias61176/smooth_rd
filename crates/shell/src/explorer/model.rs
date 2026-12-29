@@ -756,6 +756,7 @@ impl Model {
             Msg::Pic(k, p) => {
                 self.pics.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
             }
+            Msg::NoPic(k) => drop(self.pics.borrow_mut().entry(k).or_insert(None)),
             Msg::Go(p) => self.go(&p),
             Msg::Tab(dir, name) => {
                 let n = self.tabs.len();

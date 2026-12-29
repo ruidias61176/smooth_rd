@@ -1624,7 +1624,8 @@ impl App {
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) | What::Group(_) => Island::Apps,
             What::Links(_) | What::Choose(_) if self.st.files_apart() => Island::Files,
-            What::Links(_) | What::Choose(_) => Island::Apps,
+            What::Rename(id) if self.st.files_apart() && self.st.cfg.bar.files.contains(id) => Island::Files,
+            What::Links(_) | What::Choose(_) | What::Rename(_) => Island::Apps,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {
@@ -1710,6 +1711,12 @@ impl App {
             What::Group(id) => {
                 let name = self.st.group(*id).map_or("", |g| &g.name);
                 self.st.drafts.insert(Field::Group(*id), TextBox::new(name));
+            }
+            What::Rename(id) => {
+                self.st.renaming = Some(id.clone());
+                let mut t = TextBox::new(&self.st.app_name(id));
+                t.select_all();
+                self.st.drafts.insert(Field::Rename, t);
             }
             What::Choose(pin) => {
                 self.st.inside = None;

@@ -40,6 +40,8 @@ pub enum Msg {
     Done(u64, Op, Result<Option<Done>, String>),
     Peek(String, Peek),
     Pic(String, Option<Pixels>),
+    /// It could not be read this time; what was there before stays.
+    NoPic(String),
     Go(String),
     /// A folder in a tab of its own, and what to choose there.
     Tab(String, Option<String>),
@@ -108,7 +110,7 @@ pub fn sides(post: Post<Msg>) {
             let path = if link { apps::link_target(id).unwrap_or_default() } else { id.clone() };
             if path.contains(":\\") && Path::new(&path).exists() {
                 bar.push(Pin {
-                    name: util::file_stem(if link { id } else { &path }),
+                    name: cfg.bar.names.get(id).cloned().unwrap_or_else(|| util::file_stem(if link { id } else { &path })),
                     folder: Path::new(&path).is_dir(),
                     icon: cfg.bar.icons.get(id).cloned().or_else(|| link.then(|| id.clone())),
                     path,
@@ -178,7 +180,13 @@ pub fn pictures(post: Post<Msg>) -> Sender<String> {
                     Peek::Picture(p) => Some(p),
                     _ => None,
                 }),
-                Some(("own", p)) => folder::own_icon(p, 128),
+                Some(("own", p)) => match folder::own_icon(p, 128) {
+                    Ok(p) => p,
+                    Err(_) => {
+                        post(Msg::NoPic(k));
+                        continue;
+                    }
+                },
                 Some(("bar", p)) => folder::pin_icon(p, 64),
                 Some((_, p)) => apps::icon(p, 48),
                 None => None,

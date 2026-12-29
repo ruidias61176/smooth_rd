@@ -677,3 +677,5 @@ Dots = Pontos
 Its icon = O ícone
 A picture of your own = Uma imagem sua
 PNG, ICO or JPG = PNG, ICO ou JPG
+Its name = O nome
+Enter keeps it. Empty brings back “{}”. = Enter guarda. Vazio, volta a “{}”.

@@ -119,15 +119,25 @@ pub fn empty_bin() -> bool {
 
 /// The picture somebody has given to a folder. Windows writes down in the folder itself which one it is. A yellow folder with
 /// something small on it, as programs give to theirs, is none: here folders have a look of their own.
-pub fn own_icon(dir: &str, px: i32) -> Option<Pixels> {
-    let b = std::fs::read(folders::join(dir, "desktop.ini")).ok()?;
-    let from = icon_file(&words(&b))?;
+///
+/// `Err`: it should have one, but it cannot be read now.
+pub fn own_icon(dir: &str, px: i32) -> Result<Option<Pixels>> {
+    let b = match std::fs::read(folders::join(dir, "desktop.ini")) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let Some(from) = icon_file(&words(&b)) else { return Ok(None) };
     if from.to_lowercase().ends_with(".ico") {
         let path = if from.contains(':') || from.starts_with("\\\\") { from } else { folders::join(dir, &from) };
         // Straight from the file: Windows goes on showing the old one for a while.
-        return image::load(&path, px as u32).ok().map(image::trim);
+        if let Ok(p) = image::load(&path, px as u32) {
+            return Ok(Some(image::trim(p)));
+        }
+        // The file may be gone or written in a way we cannot read; Windows often still knows what it looked like.
+        return crate::apps::icon(dir, px).filter(|p| !yellow(p)).map(Some).ok_or(E_FAIL.into());
     }
-    crate::apps::icon(dir, px).filter(|p| !yellow(p))
+    Ok(crate::apps::icon(dir, px).filter(|p| !yellow(p)))
 }
 /// The file named as its picture.
 fn icon_file(ini: &[String]) -> Option<String> {
