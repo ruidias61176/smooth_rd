@@ -33,6 +33,8 @@ notification, a volume change, a microphone or camera in use, a login code to co
 - player with seeking, timer and focus mode;
 - stash: the last things you copied, and files you dropped on the pill, ready to be dragged out again into any program;
 - to-do list, notifications, calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
+- a file window of its own, with columns, two folders side by side, tabs, search and previews; Windows still does the copying.
+- a clock on the desktop with your next events and to-dos.
 
 **What you copied** opens with <kbd>Win</kbd>+<kbd>V</kbd>: texts, links, colours, files, and pictures you can actually see.
 Type to search, arrows to choose, and <kbd>Enter</kbd> puts it right where you were typing. What you use often can be kept for good.

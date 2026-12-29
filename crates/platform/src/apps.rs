@@ -236,6 +236,29 @@ pub fn icon(id: &str, px: i32) -> Option<Pixels> {
         p.map(image::trim)
     }
 }
+/// Pictures every Windows has, as the user has set them.
+#[derive(Clone, Copy, Debug)]
+pub enum Stock {
+    Folder,
+    Bin,
+    FullBin,
+}
+pub fn stock(w: Stock, px: i32) -> Option<Pixels> {
+    unsafe {
+        let mut i = SHSTOCKICONINFO { cbSize: size_of::<SHSTOCKICONINFO>() as u32, ..Default::default() };
+        let id = match w {
+            Stock::Folder => SIID_FOLDER,
+            Stock::Bin => SIID_RECYCLER,
+            Stock::FullBin => SIID_RECYCLERFULL,
+        };
+        SHGetStockIconInfo(id, SHGSI_ICONLOCATION, &mut i).ok()?;
+        let mut h = HICON::default();
+        SHDefExtractIconW(PCWSTR(i.szPath.as_ptr()), i.iIcon, 0, Some(&mut h), None, px as u32).ok().ok()?;
+        let p = image::from_hicon(h);
+        let _ = DestroyIcon(h);
+        p.map(image::trim)
+    }
+}
 /// The icon straight from the file it is in. The usual way leaves every icon it has touched in a
 /// list of the shell's, at 256×256 and for as long as the process lives: 48 MB for all apps here.
 fn drawn(it: &IShellItem, px: i32) -> Option<Pixels> {

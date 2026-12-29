@@ -10,6 +10,7 @@ use crate::views::topic;
 use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
+use smooth_core::folders;
 use smooth_core::i18n::tr;
 use smooth_core::layout::drop_index;
 use smooth_core::{rect, Rect};
@@ -1189,7 +1190,14 @@ impl App {
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].point(x, y);
                 let hit = self.screens[n].hit(&self.st, x, y);
+                let bin = hit.as_ref().and_then(|(s, p)| self.screens[n].spot(*s, (*p)?)).is_some_and(|(s, _)| s.drag.as_deref() == Some(folders::BIN_ID));
+                let over = bin.then(|| folders::BIN_ID.to_string());
+                if self.st.joining != over {
+                    self.st.joining = over;
+                    self.dirty |= topic::APPS;
+                }
                 self.pinning(match hit {
+                    _ if bin => None,
                     Some((Slot::Bar(i), _)) if i.holds_buttons() => Some(i),
                     _ => None,
                 });
@@ -1204,6 +1212,8 @@ impl App {
             }
             None => {
                 self.pinning(None);
+                self.st.joining = None;
+                self.dirty |= topic::APPS;
                 self.after(Tick::Unhover, 350)
             }
         }
@@ -1216,6 +1226,13 @@ impl App {
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
         let to = self.st.pinning;
+        if self.st.joining.take().is_some_and(|j| j == folders::BIN_ID) {
+            self.dirty |= topic::APPS;
+            if !files.is_empty() {
+                crate::jobs::throw_away(&self.link, files);
+            }
+            return self.after(Tick::Unhover, 350);
+        }
         self.pinning(None);
         if !files.is_empty() {
             match to {

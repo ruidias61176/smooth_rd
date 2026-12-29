@@ -161,6 +161,10 @@ pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }
 /// The window itself, or the main one if it is a dialog of it.
+/// Whether this is the desktop itself.
+pub fn desktop(h: isize) -> bool {
+    h != 0 && matches!(class(hwnd(h)).as_str(), "Progman" | "WorkerW")
+}
 pub fn root_owner(h: isize) -> isize {
     unsafe { id(GetAncestor(hwnd(h), GA_ROOTOWNER)) }
 }

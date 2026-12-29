@@ -8,7 +8,7 @@ pub mod parts;
 pub mod play;
 pub mod thumbs;
 
-pub use gfx::{Gfx, Layer};
+pub use gfx::{Gfx, Layer, Studio};
 pub use glass::{Backdrop, Glass, GlassStyle, Shape};
 pub use painter::{Align, Bitmap, Painter, TextStyle};
 pub use thumbs::Thumbs;

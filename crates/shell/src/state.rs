@@ -6,7 +6,9 @@ use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
+use smooth_core::folders;
 use smooth_core::groups::{self, Group};
+use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
 use smooth_core::remind::Told;
@@ -82,6 +84,7 @@ pub enum Page {
     Look,
     Bar,
     Home,
+    Desk,
     Search,
     Alerts,
     Shots,
@@ -92,7 +95,7 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Shots, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 13] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Desk, Page::Search, Page::Alerts, Page::Shots, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -117,6 +120,8 @@ pub enum Field {
     Limits,
     Name,
     Font,
+    /// The typeface of the clock on the desktop.
+    DeskFont,
     /// What the names of screenshots begin with.
     Shots,
     Filter,
@@ -172,6 +177,9 @@ pub enum Act {
     MoveTo(String, Island),
     /// Give files an island of their own, or not.
     FilesApart(bool),
+    /// Have the Recycle Bin on the bar, or not.
+    Bin(bool),
+    EmptyBin,
     ChooseIcon(String),
     ResetIcon(String),
     CloseApp(String),
@@ -195,6 +203,8 @@ pub enum Act {
     /// Draw on a picture.
     Edit(String),
     TodoDone(usize),
+    /// The next priority.
+    TodoLevel(usize),
     TodoDelete(usize),
     NoteOpen(u32),
     /// Show a thread of T3 Code.
@@ -431,6 +441,8 @@ pub struct State {
     /// What came of asking for each calendar, by address.
     pub calendars: HashMap<String, crate::jobs::Health>,
     pub own: Vec<OwnEvent>,
+    /// Something is in the Recycle Bin.
+    pub bin: bool,
     pub todos: Vec<Todo>,
     pub stash: Stash,
     pub screen: ScreenTime,
@@ -529,6 +541,7 @@ impl State {
             events: vec![],
             calendars: HashMap::new(),
             own: vec![],
+            bin: false,
             todos: vec![],
             stash: Default::default(),
             screen: Default::default(),
@@ -605,6 +618,11 @@ impl State {
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
     pub fn app_name(&self, id: &str) -> String {
+        match id {
+            folders::APP_ID => return tr("Smooth Explorer").into(),
+            folders::BIN_ID => return tr("Recycle Bin").into(),
+            _ => {}
+        }
         if let Some(a) = self.app(id) {
             return a.name.clone();
         }

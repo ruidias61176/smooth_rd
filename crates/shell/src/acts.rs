@@ -103,6 +103,25 @@ impl App {
                 self.open(What::Group(id), Some(at.monitor), Some(from));
                 self.set_field(Some(Field::Group(id)));
             }
+            Act::Bin(on) => {
+                use smooth_core::folders::BIN_ID;
+                let (mut pins, mut files) = (self.st.pins().to_vec(), self.st.cfg.bar.files.clone());
+                pins.retain(|p| p != BIN_ID);
+                files.retain(|p| p != BIN_ID);
+                if on {
+                    pins.push(BIN_ID.into());
+                    files.push(BIN_ID.into());
+                }
+                self.set(|c| (c.bar.pins, c.bar.files) = (Some(pins), files));
+            }
+            Act::EmptyBin => {
+                self.close(false);
+                let link = self.link.clone();
+                util::thread("empty", move || {
+                    smooth_platform::folder::empty_bin();
+                    link.send(jobs::Msg::Bin(smooth_platform::folder::bin_full()));
+                });
+            }
             Act::ChooseIcon(id) => {
                 self.close(false);
                 jobs::choose_icon(&self.link, id);
@@ -189,9 +208,10 @@ impl App {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
             }
-            Act::TodoDone(i) => {
+            Act::TodoDone(i) => self.check_off(i),
+            Act::TodoLevel(i) => {
                 if let Some(t) = self.st.todos.get_mut(i) {
-                    t.done ^= true;
+                    t.level = (t.level + 1) % 4;
                 }
                 self.todos_changed();
             }
@@ -355,12 +375,15 @@ impl App {
                     self.hush(start, &title, None);
                 }
                 let shot = u.starts_with("ms-screenclip:");
+                let own = self.st.cfg.files.own;
                 util::thread("open", move || {
                     if shot {
                         // Our own panel should not be in the picture.
                         std::thread::sleep(Duration::from_millis(350));
                     }
-                    util::open(&u);
+                    if !places(&u, own) {
+                        util::open(&u);
+                    }
                 });
             }
             Act::Capture(part) => {
@@ -378,7 +401,12 @@ impl App {
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
-                util::thread("open", move || util::reveal(&p));
+                let own = self.st.cfg.files.own;
+                util::thread("open", move || {
+                    if !own || !crate::explorer::open(Some(&p)) {
+                        util::reveal(&p)
+                    }
+                });
             }
             Act::Copy(t) => {
                 if self.copy(&t) {
@@ -517,7 +545,11 @@ impl App {
         self.close(false);
         self.starts(&id);
         let link = self.link.clone();
+        let own = self.st.cfg.files.own;
         util::thread("launch", move || {
+            if places(&id, own) {
+                return;
+            }
             // Files get moved and renamed, and nothing else would say why nothing happens.
             if !apps::launch(&id, admin) && id.contains(":\\") && !std::path::Path::new(&id).exists() {
                 link.send(jobs::Msg::Gone(id));
@@ -573,7 +605,7 @@ impl App {
     /// Is this pin a file or a folder, or a shortcut to one?
     fn leads_to_file(id: &str) -> bool {
         use smooth_core::tasks::{document, program};
-        document(id) || id.contains(":\\") && id.to_lowercase().ends_with(".lnk") && apps::link_target(id).is_some_and(|t| !program(&t))
+        document(id) || id == smooth_core::folders::BIN_ID || id.contains(":\\") && id.to_lowercase().ends_with(".lnk") && apps::link_target(id).is_some_and(|t| !program(&t))
     }
     fn files_apart(&mut self, on: bool) {
         let mut files = self.st.cfg.bar.files.clone();
@@ -670,6 +702,13 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
+    /// Done, or not after all.
+    pub fn check_off(&mut self, i: usize) {
+        if let Some(t) = self.st.todos.get_mut(i) {
+            t.done ^= true;
+        }
+        self.todos_changed();
+    }
     fn todos_changed(&mut self) {
         self.unsaved.todos = true;
         self.after(Tick::Save, 500);
@@ -683,7 +722,11 @@ impl App {
 
     /// Enter in a field, or the button next to it.
     pub fn submit(&mut self, f: Field) {
-        let text = self.st.draft(f).trim().to_string();
+        let mut text = self.st.draft(f).trim().to_string();
+        let mut level = 0;
+        if f == Field::Todo {
+            (text, level) = smooth_core::store::level_of(&text);
+        }
         let clear = |a: &mut App| {
             a.st.drafts.insert(f, TextBox::default());
             a.dirty |= topic::EDIT;
@@ -697,7 +740,7 @@ impl App {
                 let day = if f == Field::Agenda && e.day == today { self.st.day } else { e.day };
                 match (f, e.minutes) {
                     (Field::Todo, None) => {
-                        self.st.todos.push(Todo { text: e.title, done: false, day });
+                        self.st.todos.push(Todo { text: e.title, done: false, day, level });
                         self.todos_changed();
                     }
                     (_, m) => {
@@ -758,7 +801,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github | Field::Shots | Field::Group(_) => self.set_field(None),
+            Field::Name | Field::Font | Field::DeskFont | Field::Github | Field::Shots | Field::Group(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -768,6 +811,7 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::DeskFont => self.set(|c| c.desk.font = t),
             Field::Group(id) => self.set(|c| c.bar.groups.iter_mut().filter(|g| g.id == id).for_each(|g| g.name = t.clone())),
             Field::Shots => self.set(|c| c.shots.prefix = t),
             Field::Github => {
@@ -812,5 +856,20 @@ impl App {
         self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
+    }
+}
+
+/// Whether it was a folder, the file window itself or the Recycle Bin, and has been opened.
+fn places(id: &str, own: bool) -> bool {
+    use smooth_core::folders::{APP_ID, BIN_ID};
+    match id {
+        APP_ID => crate::explorer::open(None),
+        // Only Explorer can show where things in it came from.
+        BIN_ID => util::run("explorer.exe", "shell:RecycleBinFolder", false),
+        _ if !own || !id.contains(":\\") => false,
+        _ => {
+            let to = if id.to_lowercase().ends_with(".lnk") { apps::link_target(id).unwrap_or_default() } else { id.to_string() };
+            std::path::Path::new(&to).is_dir() && crate::explorer::open(Some(&to))
+        }
     }
 }

@@ -24,6 +24,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Home => (g::HOME, tr("Home panel")),
+        Page::Desk => (g::WINDOW, tr("On the desktop")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
         Page::Shots => (g::PICTURE, tr("Screenshots")),
@@ -252,6 +253,8 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             l.switch(tr("Files"), tr("Pinned files and folders apart from the apps"), st.files_apart(), Act::FilesApart(!st.files_apart()));
+            let bin = st.pins().iter().any(|p| p == smooth_core::folders::BIN_ID);
+            l.switch(tr("Recycle Bin"), tr("Beside the pinned files; let files go over it to delete them"), bin, Act::Bin(!bin));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && !matches!(i, Island::Tray | Island::Files)) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
@@ -260,6 +263,7 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
+            l.toggle(tr("Folders open in Smooth"), tr("In its own file window instead of Explorer"), cfg.files.own, |c| c.files.own ^= true);
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;
@@ -286,6 +290,22 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
+        }
+        Page::Desk => {
+            l.note(tr("A clock behind all windows, with your next events and what is to do. Drag it where you want it."));
+            l.toggle(tr("Show it"), "", cfg.desk.on, |c| c.desk.on ^= true);
+            l.section(tr("What is on it"));
+            l.toggle(tr("Clock"), "", cfg.desk.clock, |c| c.desk.clock ^= true);
+            l.toggle(tr("Date"), "", cfg.desk.date, |c| c.desk.date ^= true);
+            l.toggle(tr("Year"), "", cfg.desk.year, |c| c.desk.year ^= true);
+            l.toggle(tr("Next events"), "", cfg.desk.agenda, |c| c.desk.agenda ^= true);
+            l.toggle(tr("To do"), tr("A click ticks it off"), cfg.desk.todo, |c| c.desk.todo ^= true);
+            l.section(tr("Appearance"));
+            l.pick(tr("Size"), "", picks!(cfg.desk.size, desk.size; tr("Small") => DeskSize::Small, tr("Medium") => DeskSize::Medium, tr("Large") => DeskSize::Large, tr("Huge") => DeskSize::Huge));
+            l.pick(tr("Text to the"), "", picks!(cfg.desk.align, desk.align; tr("Left") => Align::Left, tr("Middle") => Align::Center, tr("Right") => Align::Right));
+            l.pick(tr("Colour"), "", picks!(cfg.desk.ink, desk.ink; tr("White") => Ink::White, tr("Accent colour") => Ink::Accent, tr("Black") => Ink::Black));
+            l.pick(tr("Behind it"), "", picks!(cfg.desk.ground, desk.ground; tr("Nothing") => Ground::Clear, tr("Shade") => Ground::Shade, tr("Panel") => Ground::Card));
+            l.field(tr("Typeface of the clock"), tr("Name of an installed font; empty for the system one"), Field::DeskFont, "Bahnschrift");
         }
         Page::Search => {
             l.section(tr("Search"));

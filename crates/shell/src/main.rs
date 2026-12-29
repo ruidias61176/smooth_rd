@@ -2,7 +2,9 @@
 mod acts;
 mod app;
 mod clips;
+mod desk;
 mod drop;
+mod explorer;
 mod guard;
 mod icons;
 mod input;
@@ -32,6 +34,7 @@ const HELP: &str = "smooth [option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, and no keys
                 are taken but those for screenshots
+  --files path  show a folder in the file window
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
@@ -59,6 +62,7 @@ fn main() {
     smooth_core::i18n::set(util::system_look().tongue);
     match first {
         "" | "--try" => run(first == "--try"),
+        "--files" => explorer::run(arg(1)),
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");

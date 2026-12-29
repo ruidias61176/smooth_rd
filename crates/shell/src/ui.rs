@@ -75,6 +75,9 @@ pub mod g {
     pub const HIDE: char = '\u{ED1A}';
     pub const WINDOW: char = '\u{E8A7}';
     pub const FOCUS: char = '\u{F272}';
+    pub const FLAG: char = '\u{EB4B}';
+    pub const FLAG_EMPTY: char = '\u{E7C1}';
+    pub const SORT: char = '\u{E8CB}';
     pub const TODO: char = '\u{E9D5}';
     pub const STASH: char = '\u{F0E3}';
     pub const BOLT: char = '\u{E945}';
@@ -142,6 +145,8 @@ pub enum Drawn {
     Letter(String),
     /// What it stands for is not there any more.
     Missing,
+    /// The file window of Smooth.
+    Files,
     Dot(Color),
     /// The mark of Start.
     Mark,
@@ -154,7 +159,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) | (Drawn::Missing, Drawn::Missing) => true,
+            (Drawn::Mark, Drawn::Mark) | (Drawn::Missing, Drawn::Missing) | (Drawn::Files, Drawn::Files) => true,
             (Drawn::Group(a), Drawn::Group(b)) => a == b,
             _ => false,
         }
@@ -405,6 +410,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
             p.fill(r, r.h * 0.26, c.track);
             p.icon(g::WARNING, r, r.h * 0.56, c.warn);
         }
+        Drawn::Files => crate::explorer::view::folder(p, r.center(r.w * 0.94, r.h * 0.8), c.accent),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Group(v) => {
             // Nearly solid: when it grows out of the bar there is no glass behind it, and the small icons would float.

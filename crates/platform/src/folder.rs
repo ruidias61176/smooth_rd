@@ -1,0 +1,284 @@
+//! What is in a folder, what changes in it, and a first look into a file.
+use crate::image::{self, Pixels};
+use crate::util::{take, text};
+use crate::Post;
+use smooth_core::folders::{self, Entry, Kind};
+use std::os::windows::fs::MetadataExt;
+use windows::core::*;
+use windows::Win32::Foundation::*;
+use windows::Win32::Storage::FileSystem::*;
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Shell::*;
+
+const EPOCH: i64 = 11_644_473_600;
+
+fn entry(name: String, m: &std::fs::Metadata) -> Entry {
+    let a = m.file_attributes();
+    Entry {
+        name,
+        folder: a & FILE_ATTRIBUTE_DIRECTORY.0 != 0,
+        size: m.file_size(),
+        changed: (m.last_write_time() / 10_000_000) as i64 - EPOCH,
+        hidden: a & FILE_ATTRIBUTE_HIDDEN.0 != 0,
+        away: a & (FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0 | FILE_ATTRIBUTE_RECALL_ON_OPEN.0 | FILE_ATTRIBUTE_OFFLINE.0) != 0,
+    }
+}
+/// Unsorted. What Windows hides as its own is left out in any case.
+pub fn read(dir: &str, hidden: bool) -> std::io::Result<Vec<Entry>> {
+    const SYSTEM: u32 = FILE_ATTRIBUTE_HIDDEN.0 | FILE_ATTRIBUTE_SYSTEM.0;
+    Ok(std::fs::read_dir(dir)?
+        .flatten()
+        .filter_map(|e| {
+            // All of it came with the list; nothing is opened here.
+            let m = e.metadata().ok()?;
+            (m.file_attributes() & SYSTEM != SYSTEM).then(|| entry(e.file_name().to_string_lossy().into_owned(), &m))
+        })
+        .filter(|e| hidden || !e.hidden)
+        .collect())
+}
+pub fn one(path: &str) -> Option<Entry> {
+    std::fs::symlink_metadata(path).ok().map(|m| entry(folders::name(path).to_string(), &m))
+}
+
+/// The name Windows shows for a folder: `Transferências` for `Downloads`.
+pub fn shown_name(path: &str) -> Option<String> {
+    unsafe {
+        let i: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+        i.GetDisplayName(SIGDN_NORMALDISPLAY).ok().map(take).filter(|n| !n.is_empty())
+    }
+}
+/// Desktop, downloads, documents, pictures: wherever the user has moved them.
+pub fn usual() -> Vec<String> {
+    [&FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures]
+        .into_iter()
+        .filter_map(|id| unsafe {
+            let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
+            let s = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as _));
+            s
+        })
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drive {
+    pub root: String,
+    pub label: String,
+    pub free: u64,
+    pub total: u64,
+    /// A disk inside the computer; others can be pulled out or lose their network.
+    pub fixed: bool,
+}
+/// Can take long when a network drive does not answer.
+pub fn drives() -> Vec<Drive> {
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .filter_map(|i| unsafe {
+            let root = format!("{}:\\", (b'A' + i) as char);
+            let h = HSTRING::from(&root);
+            let (mut free, mut total) = (0u64, 0u64);
+            // An empty card reader has nothing to say.
+            GetDiskFreeSpaceExW(&h, Some(&mut free), Some(&mut total), None).ok()?;
+            let mut b = [0u16; 64];
+            let _ = GetVolumeInformationW(&h, Some(&mut b), None, None, None, None);
+            Some(Drive { fixed: fixed(&root), root, label: text(&b), free, total })
+        })
+        .collect()
+}
+fn fixed(path: &str) -> bool {
+    const FIXED: u32 = 3;
+    path.get(1..3) == Some(":\\") && unsafe { GetDriveTypeW(&HSTRING::from(&path[..3])) } == FIXED
+}
+
+/// Whether something is in the Recycle Bin. Asking Windows makes it read all of it; a look at the names is enough. The folders
+/// of other people cannot be read.
+pub fn bin_full() -> bool {
+    crate::stats::fixed().into_iter().any(|l| {
+        let people = std::fs::read_dir(format!("{l}:\\$Recycle.Bin")).into_iter().flatten().flatten();
+        people.filter_map(|p| std::fs::read_dir(p.path()).ok()).any(|mut d| d.any(|f| f.is_ok_and(|f| f.file_name().to_string_lossy().starts_with("$R"))))
+    })
+}
+/// Windows asks first.
+pub fn empty_bin() -> bool {
+    unsafe { SHEmptyRecycleBinW(None, None, 0).is_ok() }
+}
+
+/// Tells which of some folders have changed, until it is dropped.
+pub struct Watch(HANDLE);
+unsafe impl Send for Watch {}
+impl Drop for Watch {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = SetEvent(self.0);
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+/// Only folders on disks inside the computer: watching would keep a stick from being taken out.
+pub fn watch(dirs: &[String], post: Post<String>) -> Option<Watch> {
+    // Windows waits for 64 things at most.
+    let dirs: Vec<String> = dirs.iter().filter(|d| fixed(d)).take(40).cloned().collect();
+    unsafe {
+        let stop = CreateEventW(None, true, false, None).ok()?;
+        let mut theirs = HANDLE::default();
+        let me = GetCurrentProcess();
+        if DuplicateHandle(me, stop, me, &mut theirs, 0, false, DUPLICATE_SAME_ACCESS).is_err() {
+            let _ = CloseHandle(stop);
+            return None;
+        }
+        let theirs = theirs.0 as usize;
+        crate::util::thread("folders", move || {
+            let stop = HANDLE(theirs as _);
+            let what = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_SIZE | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_ATTRIBUTES;
+            let live: Vec<(String, HANDLE)> = dirs.into_iter().filter_map(|d| FindFirstChangeNotificationW(&HSTRING::from(&d), false, what).ok().map(|h| (d, h))).collect();
+            let all: Vec<HANDLE> = std::iter::once(stop).chain(live.iter().map(|l| l.1)).collect();
+            loop {
+                let n = WaitForMultipleObjects(&all, false, INFINITE).0 as usize;
+                if n == 0 || n > live.len() {
+                    break;
+                }
+                // Many changes come in one go; one look is enough for them.
+                if WaitForSingleObject(stop, 120) == WAIT_OBJECT_0 {
+                    break;
+                }
+                post(live[n - 1].0.clone());
+                if FindNextChangeNotification(live[n - 1].1).is_err() {
+                    break;
+                }
+            }
+            for l in &live {
+                let _ = FindCloseChangeNotification(l.1);
+            }
+            let _ = CloseHandle(stop);
+        });
+        Some(Watch(stop))
+    }
+}
+
+/// What can be seen of a file without opening it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Peek {
+    Picture(Pixels),
+    /// Its first lines.
+    Text(Vec<String>),
+    /// Only the picture of its kind.
+    Icon(Pixels),
+    Nothing,
+}
+/// Slow, so it runs on a thread. `px`: the longer side of a picture.
+pub fn peek(path: &str, e: &Entry, px: u32) -> Peek {
+    let icon = || crate::apps::icon(path, 96).map_or(Peek::Nothing, Peek::Icon);
+    if e.folder || e.away {
+        return if e.folder { Peek::Nothing } else { icon() };
+    }
+    let kind = folders::kind(&e.name);
+    let picture = match kind {
+        Kind::Program => return icon(),
+        Kind::Pdf => page(path, px).ok(),
+        // Bigger than any photograph: not worth the memory.
+        Kind::Picture if e.size < 200 << 20 => image::load(path, px).ok(),
+        k if k.readable() || e.size == 0 => return lines(path).map_or(Peek::Nothing, Peek::Text),
+        _ => None,
+    };
+    if let Some(p) = picture.or_else(|| thumbnail(path, px as i32)) {
+        return Peek::Picture(p);
+    }
+    icon()
+}
+/// Only what a program for this kind of file can draw, never its icon.
+fn thumbnail(path: &str, px: i32) -> Option<Pixels> {
+    unsafe {
+        let i: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
+        let f: IShellItemImageFactory = i.cast().ok()?;
+        let b = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_THUMBNAILONLY | SIIGBF_RESIZETOFIT).ok()?;
+        let p = image::from_hbitmap(b);
+        let _ = windows::Win32::Graphics::Gdi::DeleteObject(b.into());
+        p
+    }
+}
+/// The first page of a PDF.
+fn page(path: &str, px: u32) -> Result<Pixels> {
+    use windows::Data::Pdf::*;
+    use windows::Storage::StorageFile;
+    use windows::Storage::Streams::{DataReader, InMemoryRandomAccessStream};
+    let file = StorageFile::GetFileFromPathAsync(&HSTRING::from(path))?.join()?;
+    let doc = PdfDocument::LoadFromFileAsync(&file)?.join()?;
+    let page = doc.GetPage(0)?;
+    let size = page.Size()?;
+    let k = px as f32 / size.Width.max(size.Height).max(1.0);
+    let o = PdfPageRenderOptions::new()?;
+    o.SetDestinationWidth((size.Width * k).max(1.0) as u32)?;
+    o.SetDestinationHeight((size.Height * k).max(1.0) as u32)?;
+    let out = InMemoryRandomAccessStream::new()?;
+    page.RenderWithOptionsToStreamAsync(&out, &o)?.join()?;
+    let n = out.Size()? as u32;
+    let r = DataReader::CreateDataReader(&out.GetInputStreamAt(0)?)?;
+    r.LoadAsync(n)?.join()?;
+    let mut b = vec![0u8; n as usize];
+    r.ReadBytes(&mut b)?;
+    image::decode(&b, px)
+}
+fn lines(path: &str) -> Option<Vec<String>> {
+    use std::io::Read;
+    let mut b = vec![];
+    std::fs::File::open(path).ok()?.take(24 * 1024).read_to_end(&mut b).ok()?;
+    Some(words(&b))
+}
+/// The beginning of a text in whatever it is written.
+fn words(b: &[u8]) -> Vec<String> {
+    let s = if let Some(r) = b.strip_prefix(&[0xFF, 0xFE]) {
+        String::from_utf16_lossy(&r.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>())
+    } else {
+        let b = b.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(b);
+        match std::str::from_utf8(b) {
+            Ok(s) => s.to_string(),
+            // Cut in the middle of a letter at the end.
+            Err(e) if e.valid_up_to() + 4 > b.len() => String::from_utf8_lossy(&b[..e.valid_up_to()]).into_owned(),
+            // Written before UTF-8.
+            Err(_) => b.iter().map(|c| *c as char).collect(),
+        }
+    };
+    s.lines().take(80).map(|l| l.replace('\t', "    ").chars().filter(|c| !c.is_control()).take(200).collect()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reads_a_folder() {
+        let d = std::env::temp_dir().join(format!("smooth-folder-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("sub")).unwrap();
+        std::fs::write(d.join("a.txt"), b"hello").unwrap();
+        let p = d.to_string_lossy().into_owned();
+        let mut v = read(&p, false).unwrap();
+        folders::sort(&mut v, folders::By::Name, false);
+        assert_eq!(v.iter().map(|e| (e.name.as_str(), e.folder, e.size)).collect::<Vec<_>>(), [("sub", true, 0), ("a.txt", false, 5)]);
+        assert!((crate::util::now() - v[1].changed).abs() < 60);
+        assert_eq!(one(&d.join("a.txt").to_string_lossy()).unwrap().size, 5);
+        assert!(read(&d.join("no").to_string_lossy(), false).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn hears_of_changes() {
+        let d = std::env::temp_dir().join(format!("smooth-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.to_string_lossy().into_owned();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let w = watch(std::slice::from_ref(&p), std::sync::Arc::new(move |d| drop(tx.send(d)))).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        std::fs::write(d.join("new.txt"), b"x").unwrap();
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap(), p);
+        drop(w);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn old_and_new_text() {
+        assert_eq!(words("a\tção\r\nb".as_bytes()), ["a    ção", "b"]);
+        assert_eq!(words(b"a\xe7\xe3o e mais texto"), ["ação e mais texto"]);
+        assert_eq!(words(&[0xFF, 0xFE, b'h', 0, b'i', 0]), ["hi"]);
+        assert_eq!(words(&"ab\u{e7}".as_bytes()[..3]), ["ab"], "half a letter is left out");
+    }
+}

@@ -1,0 +1,179 @@
+//! The window without a window: a real folder, clicks and keys.
+use super::model::*;
+use super::work::Msg;
+use smooth_core::color::{rgb, Palette};
+use smooth_core::config::Config;
+use smooth_core::folders::{join, Kept, Picks};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::time::Duration;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+
+struct Bench {
+    m: Model,
+    rx: Receiver<Msg>,
+    dir: String,
+}
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+impl Bench {
+    fn new(name: &str) -> Bench {
+        let dir = std::env::temp_dir().join(format!("smooth-win-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("a").join("deep")).unwrap();
+        std::fs::create_dir_all(dir.join("b")).unwrap();
+        for f in ["one.txt", "two.txt", "a/deep/one more.txt"] {
+            std::fs::write(dir.join(f), f).unwrap();
+        }
+        let (tx, rx) = channel();
+        let sh = std::rc::Rc::new(smooth_compose::Gfx::fonts().unwrap());
+        let mut m = Model::new(Palette::new(true, rgb(0x7fd6a6), 0.8), true, Config::default(), Kept::default(), sh, Arc::new(move |x| drop(tx.send(x))), false);
+        let dir = dir.to_string_lossy().trim_end_matches('\\').to_string();
+        m.add_tab(&dir);
+        let mut b = Bench { m, rx, dir };
+        b.wait(|m| !m.list(&m.t().place().at).is_empty());
+        b
+    }
+    /// Hear what the threads say until it is as wanted.
+    fn wait(&mut self, ok: impl Fn(&Model) -> bool) {
+        for _ in 0..200 {
+            self.m.settle();
+            if ok(&self.m) {
+                return;
+            }
+            if let Ok(x) = self.rx.recv_timeout(Duration::from_millis(50)) {
+                self.m.hear(x);
+            }
+        }
+        panic!("it never came");
+    }
+    fn names(&self) -> Vec<String> {
+        self.m.list(&self.m.t().place().at).iter().map(|e| e.name.clone()).collect()
+    }
+    fn key(&mut self, k: VIRTUAL_KEY) {
+        self.m.key(k.0);
+        self.m.settle();
+    }
+}
+
+#[test]
+fn walking_through_folders() {
+    let mut b = Bench::new("walk");
+    assert_eq!(b.names(), ["a", "b", "one.txt", "two.txt"]);
+    b.key(VK_DOWN);
+    // What is chosen opens a column of its own.
+    assert_eq!(b.m.columns().last(), Some(&join(&b.dir, "a")));
+    let a = join(&b.dir, "a");
+    b.wait(|m| !m.list(&a).is_empty());
+    b.key(VK_RIGHT);
+    assert_eq!((b.m.t().place().at.clone(), b.m.t().place().picks.single()), (a.clone(), Some("deep")));
+    b.key(VK_LEFT);
+    assert_eq!((b.m.t().place().at.clone(), b.m.t().place().picks.single()), (b.dir.clone(), Some("a")));
+    b.key(VK_BROWSER_BACK);
+    assert_eq!(b.m.t().place().at, a, "back to where one was");
+    b.key(VK_BROWSER_BACK);
+    b.key(VK_BROWSER_FORWARD);
+    assert_eq!(b.m.t().place().at, a);
+}
+
+#[test]
+fn letters_find_names_and_the_search_goes_down() {
+    let mut b = Bench::new("find");
+    b.m.char('t');
+    assert_eq!(b.m.t().place().picks.single(), Some("two.txt"));
+    b.m.field = Some((Field::Seek, Default::default()));
+    b.m.insert("one");
+    assert_eq!(b.names(), ["one.txt"], "what is here comes at once");
+    b.wait(|m| m.t().seek.as_ref().is_some_and(|s| s.done));
+    assert_eq!(b.names(), ["one.txt", r"a\deep\one more.txt"]);
+    b.key(VK_RETURN);
+    b.key(VK_DOWN);
+    assert_eq!(b.m.chosen(), [join(&b.dir, r"a\deep\one more.txt")], "it can be worked with where it is");
+    b.key(VK_ESCAPE);
+    assert_eq!(b.names().len(), 4);
+}
+
+#[test]
+fn two_folders_and_where_things_go() {
+    let mut b = Bench::new("two");
+    b.m.usual = vec![join(&b.dir, "b")];
+    b.m.pick_for_test("two.txt");
+    b.key(VK_F2);
+    let Some((Field::Rename(n), t)) = &b.m.field else { panic!() };
+    assert_eq!((n.as_str(), t.selected().as_str()), ("two.txt", "two"), "the ending is not chosen");
+    b.key(VK_ESCAPE);
+    assert!(b.m.field.is_none());
+    b.m.mode_for_test(Mode::Two);
+    b.m.settle();
+    assert_eq!(b.m.t().places[1].at, join(&b.dir, "b"));
+    b.key(VK_TAB);
+    assert_eq!(b.m.t().side, 1);
+    // Into itself, and to where it is already.
+    let (a, dir) = (join(&b.dir, "a"), b.dir.clone());
+    b.m.send(vec![a.clone()], &join(&a, "deep"), false);
+    assert!(b.m.busy.is_none() && b.m.note.as_ref().is_some_and(|n| n.bad));
+    b.m.send(vec![a], &dir, false);
+    assert!(b.m.busy.is_none());
+}
+
+#[test]
+fn what_is_kept() {
+    let mut b = Bench::new("kept");
+    b.m.usual = vec![r"C:\one".into()];
+    b.m.favourite(r"C:\two");
+    assert_eq!(b.m.favourites(), [r"C:\one", r"C:\two"], "the usual ones stay");
+    b.m.favourite(r"c:\ONE");
+    assert_eq!(b.m.favourites(), [r"C:\two"]);
+    b.m.colour(r"C:\Two", Some(3));
+    b.m.add_tab(&b.dir.to_uppercase());
+    assert_eq!(b.m.tabs.len(), 1, "the same folder is not opened twice");
+    let k = b.m.keep();
+    assert_eq!((k.tabs, k.colours.get(r"c:\two")), (vec![b.dir.clone()], Some(&3)));
+}
+
+/// On Windows itself this goes through its own copying, with everything it asks and offers.
+#[test]
+fn work_and_undo() {
+    let mut b = Bench::new("work");
+    let to = join(&b.dir, "b");
+    b.m.send(vec![join(&b.dir, "one.txt")], &to, false);
+    b.wait(|m| m.busy.is_none());
+    if b.m.note.as_ref().is_some_and(|n| n.bad) {
+        // The simulator this is also tried on has no such thing.
+        assert!(std::env::var_os("WINEPREFIX").is_some(), "{}", b.m.note.as_ref().unwrap().text);
+        return;
+    }
+    assert!(std::path::Path::new(&join(&to, "one.txt")).exists() && !std::path::Path::new(&join(&b.dir, "one.txt")).exists());
+    b.m.put_back();
+    b.wait(|m| m.busy.is_none());
+    assert!(std::path::Path::new(&join(&b.dir, "one.txt")).exists());
+    b.m.new_folder();
+    b.wait(|m| m.busy.is_none() && matches!(m.field, Some((Field::Rename(_), _))));
+    b.m.insert("Nova");
+    b.key(VK_RETURN);
+    b.wait(|m| m.busy.is_none() && m.t().place().picks.single() == Some("Nova"));
+    assert_eq!(b.m.t().place().picks, Picks::many(["Nova".to_string()]));
+}
+
+/// Every way of looking, light and dark. `SMOOTH_DRAW=folder` keeps the pictures.
+#[test]
+fn it_can_be_drawn() {
+    let Ok(studio) = smooth_compose::Studio::new() else { return };
+    let to = std::env::var("SMOOTH_DRAW").ok();
+    smooth_core::i18n::set(smooth_core::i18n::Tongue::Pt);
+    for (name, dark) in [("", true), ("two", true), ("grid", true), ("rename", true), ("", false)] {
+        let pal = Palette::new(dark, rgb(0x7fd6a6), 0.9);
+        let (w, h) = (1320, 780);
+        let px = studio.offscreen(w, h, 1.0, |p| super::demo(p, name, pal)).unwrap();
+        assert!(px.as_chunks::<4>().0.iter().any(|c| c != &px[..4]), "{name}");
+        if let Some(d) = &to {
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            }
+            smooth_platform::image::save_png(&std::path::Path::new(d).join(format!("files-{name}-{dark}.png")), &smooth_platform::image::Pixels { w, h, bgra: px }).unwrap();
+        }
+    }
+    smooth_core::i18n::set(smooth_core::i18n::Tongue::En);
+}

@@ -16,15 +16,26 @@ use windows::Win32::System::WinRT::Composition::*;
 use windows::UI::Composition::*;
 use windows_numerics::{Matrix3x2, Vector2};
 
-pub struct Gfx {
-    pub compositor: Compositor,
+/// What painting takes, whether or not it goes to the screen.
+pub struct Studio {
     pub factory: ID2D1Factory1,
     device: RefCell<ID2D1Device>,
     d3d: RefCell<ID3D11Device>,
-    surfaces: CompositionGraphicsDevice,
     pub shared: Rc<Shared>,
     /// Bumped when the graphics device is replaced; every surface must be painted again.
     generation: Cell<u64>,
+}
+
+pub struct Gfx {
+    pub compositor: Compositor,
+    surfaces: CompositionGraphicsDevice,
+    studio: Studio,
+}
+impl std::ops::Deref for Gfx {
+    type Target = Studio;
+    fn deref(&self) -> &Studio {
+        &self.studio
+    }
 }
 
 /// Painting happens on the processor: a page is a few milliseconds of work, once, and every
@@ -49,19 +60,14 @@ impl Gfx {
     pub fn new() -> Result<Rc<Gfx>> {
         unsafe {
             let compositor = Compositor::new()?;
-            let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let d3d = d3d_device()?;
-            let device = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
-            let surfaces = compositor.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&device)?;
-            Ok(Rc::new(Gfx { compositor, shared: Rc::new(Shared::new(&factory)?), factory, device: RefCell::new(device), d3d: RefCell::new(d3d), surfaces, generation: Cell::new(1) }))
+            let studio = Studio::new()?;
+            let surfaces = compositor.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&*studio.device.borrow())?;
+            Ok(Rc::new(Gfx { compositor, surfaces, studio }))
         }
     }
     /// Only what is needed to measure text.
     pub fn fonts() -> Result<Shared> {
         unsafe { Shared::new(&D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?) }
-    }
-    pub fn generation(&self) -> u64 {
-        self.generation.get()
     }
     /// Call when the display changes or painting fails. Returns true when everything must be repainted.
     pub fn recover(&self) -> bool {
@@ -83,15 +89,6 @@ impl Gfx {
             made.is_ok()
         }
     }
-    /// Give back memory kept for speed; called when nothing is open.
-    pub fn trim(&self) {
-        unsafe {
-            self.device.borrow().ClearResources(0);
-            if let Ok(d) = self.d3d.borrow().cast::<IDXGIDevice3>() {
-                d.Trim();
-            }
-        }
-    }
     pub fn layer(self: &Rc<Self>) -> Result<Layer> {
         Ok(Layer {
             visual: self.compositor.CreateSpriteVisual()?,
@@ -101,6 +98,29 @@ impl Gfx {
             size: Cell::new((0, 0)),
             painted: Cell::new(0),
         })
+    }
+}
+
+impl Studio {
+    pub fn new() -> Result<Studio> {
+        unsafe {
+            let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let d3d = d3d_device()?;
+            let device = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
+            Ok(Studio { shared: Rc::new(Shared::new(&factory)?), factory, device: RefCell::new(device), d3d: RefCell::new(d3d), generation: Cell::new(1) })
+        }
+    }
+    pub fn generation(&self) -> u64 {
+        self.generation.get()
+    }
+    /// Give back memory kept for speed; called when nothing is open.
+    pub fn trim(&self) {
+        unsafe {
+            self.device.borrow().ClearResources(0);
+            if let Ok(d) = self.d3d.borrow().cast::<IDXGIDevice3>() {
+                d.Trim();
+            }
+        }
     }
     /// Paint into memory instead of on screen. Pixels are premultiplied BGRA.
     pub fn offscreen(&self, w: u32, h: u32, scale: f32, draw: impl FnOnce(&mut Painter)) -> Result<Vec<u8>> {

@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
@@ -51,6 +52,10 @@ pub enum Ev {
     /// Files or text dragged over a window; `None` when it leaves.
     Drag(isize, Option<(i32, i32)>),
     Drop(isize, Vec<String>, Option<String>),
+    /// The file window wants these on the bar.
+    Pin(Vec<String>),
+    /// The clock on the desktop.
+    Desk(crate::desk::Touch),
     /// A screen reader or another tool wants something from the place with this number.
     Ask(isize, usize, crate::uia::Ask),
 }
@@ -73,6 +78,8 @@ thread_local! {
 pub const WAKE: u32 = WM_APP + 1;
 /// Callback of the reserved strips.
 pub const STRIP: u32 = WM_APP + 2;
+/// `WM_COPYDATA`: files for the bar.
+const PIN: usize = 0x534D_5001;
 
 pub fn push(e: Ev) {
     QUEUE.with_borrow_mut(|q| {
@@ -203,6 +210,15 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     return r;
                 }
                 return DefWindowProcW(h, m, w, l);
+            }
+            WM_COPYDATA => {
+                let d = &*(l.0 as *const COPYDATASTRUCT);
+                if d.dwData != PIN || d.lpData.is_null() {
+                    return LRESULT(0);
+                }
+                let t = String::from_utf16_lossy(std::slice::from_raw_parts(d.lpData as *const u16, d.cbData as usize / 2));
+                push(Ev::Pin(t.lines().map(str::to_string).collect()));
+                return LRESULT(1);
             }
             // ABN_FULLSCREENAPP and friends: look at the windows again.
             STRIP => push(Ev::Shell(4, 0)),
@@ -348,6 +364,16 @@ pub fn caret(h: isize, x: i32, y: i32, height: i32) {
 /// Whether an instance is running and has come far enough to be spoken to.
 pub fn there() -> bool {
     unsafe { FindWindowW(HOST, &home()).is_ok() }
+}
+/// Ask the bar to keep these files.
+pub fn pin(files: &[String]) -> bool {
+    unsafe {
+        let Ok(h) = FindWindowW(HOST, &home()) else { return false };
+        let t: Vec<u16> = files.join("\n").encode_utf16().collect();
+        let d = COPYDATASTRUCT { dwData: PIN, cbData: t.len() as u32 * 2, lpData: t.as_ptr() as _ };
+        let mut out = 0usize;
+        SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&d as *const _ as isize), SMTO_ABORTIFHUNG, 2000, Some(&mut out)).0 != 0 && out == 1
+    }
 }
 /// Send a request to the instance that is already running.
 pub fn call(c: Call) -> Option<u32> {

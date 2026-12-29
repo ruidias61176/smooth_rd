@@ -21,10 +21,10 @@ struct Target {
     helper: Option<IDropTargetHelper>,
 }
 
-fn format(cf: CLIPBOARD_FORMAT) -> FORMATETC {
+pub(crate) fn format(cf: CLIPBOARD_FORMAT) -> FORMATETC {
     FORMATETC { cfFormat: cf.0, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 }
 }
-fn files(d: &IDataObject) -> Vec<String> {
+pub(crate) fn files(d: &IDataObject) -> Vec<String> {
     unsafe {
         let Ok(mut m) = d.GetData(&format(CF_HDROP)) else { return vec![] };
         let v = if m.tymed == TYMED_HGLOBAL.0 as u32 { clipboard::dropped(HDROP(m.u.hGlobal.0)) } else { vec![] };

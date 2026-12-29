@@ -4,6 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_core::config::Island;
+use smooth_core::folders::{APP_ID, BIN_FULL, BIN_ID};
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
@@ -33,6 +34,22 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     match m {
+        Menu::App(id) if id == BIN_ID => {
+            let mut v = vec![i(g::WINDOW, tr("Open"), Act::Launch(id.clone()))];
+            if st.bin {
+                v.push(bad(g::DELETE, tr("Empty the Recycle Bin"), Act::EmptyBin));
+            }
+            v.push(None);
+            v.push(i(g::PICTURE, tr("Icon while it is empty…"), Act::ChooseIcon(BIN_ID.into())));
+            v.push(i(g::PICTURE, tr("Icon while it is full…"), Act::ChooseIcon(BIN_FULL.into())));
+            if [BIN_ID, BIN_FULL].iter().any(|k| st.cfg.bar.icons.contains_key(*k)) {
+                v.push(i(g::RESTART, tr("Original icons"), Act::Set(Rc::new(|c| c.bar.icons.retain(|k, _| k != BIN_ID && k != BIN_FULL)))));
+            }
+            v.push(None);
+            v.push(i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())));
+            v.extend(other_island(st, id));
+            v
+        }
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
             let windows = st.windows_on(id, monitor).len();
@@ -42,12 +59,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 return vec![i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone()))];
             }
             let mut v = vec![];
-            if open && !game {
+            if open && !game && id != APP_ID {
                 v.push(i(g::ADD, tr("New window"), Act::NewWindow(id.clone())));
             } else if !open {
                 v.push(i(g::WINDOW, tr("Open"), Act::Launch(id.clone())));
             }
-            if !game && !smooth_core::tasks::document(id) {
+            if !game && id != APP_ID && !smooth_core::tasks::document(id) {
                 v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(id.clone())));
             }
             v.extend(search::place(st, id).map(|(glyph, label, act)| i(glyph, label, act)));

@@ -8,6 +8,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
+use smooth_core::folders;
 use smooth_core::i18n::{plural, tr, weekday_short};
 use smooth_core::{rect, Rect};
 
@@ -466,7 +467,12 @@ fn icon_or_letter(st: &State, id: &str, name: String) -> Drawn {
 }
 /// A button of the app island: what it is called, what it does, its menu and its picture.
 pub fn button(st: &State, id: &str) -> (String, Act, Menu, Drawn) {
-    let picture = |id: &str, name: String| if st.gone.contains(id) { Drawn::Missing } else { icon_or_letter(st, id, name) };
+    let picture = |id: &str, name: String| match id {
+        _ if st.gone.contains(id) => Drawn::Missing,
+        folders::APP_ID if !st.cfg.bar.icons.contains_key(id) => Drawn::Files,
+        folders::BIN_ID => icon_or_letter(st, if st.bin { folders::BIN_FULL } else { id }, name),
+        _ => icon_or_letter(st, id, name),
+    };
     let Some(g) = smooth_core::groups::find(&st.cfg.bar.groups, id) else {
         let name = st.app_name(id);
         return (name.clone(), Act::App(id.into()), Menu::App(id.into()), picture(id, name));

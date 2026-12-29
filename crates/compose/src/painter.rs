@@ -1,6 +1,6 @@
 //! A small vocabulary for drawing interface: rounded boxes, text, icons, rings, charts.
 //! All coordinates are device-independent pixels.
-use crate::gfx::Gfx;
+use crate::gfx::Studio;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::cell::RefCell;
@@ -119,6 +119,22 @@ impl Shared {
             Ok(l)
         }
     }
+    fn layout_in(&self, family: &str, text: &str, size: f32, weight: u16) -> Result<IDWriteTextLayout> {
+        unsafe {
+            let f = self.dwrite.CreateTextFormat(&HSTRING::from(family), None, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!(""))?;
+            f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            self.dwrite.CreateTextLayout(&text.encode_utf16().collect::<Vec<_>>(), &f, 1e5, 1e5)
+        }
+    }
+    /// How wide a line is in a typeface of its own.
+    pub fn width_in(&self, family: &str, text: &str, size: f32, weight: u16) -> f32 {
+        if family.is_empty() || !self.has_family(family) {
+            return self.measure(text, size, weight, None).0;
+        }
+        let mut m = DWRITE_TEXT_METRICS::default();
+        let ok = self.layout_in(family, text, size, weight).and_then(|l| unsafe { l.GetMetrics(&mut m) });
+        ok.map_or(0.0, |()| m.widthIncludingTrailingWhitespace)
+    }
     /// Width and height of one line, or of a wrapped paragraph.
     pub fn measure(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> (f32, f32) {
         let key = (text.to_string(), (size * 100.0) as u32, weight);
@@ -175,7 +191,7 @@ impl Bitmap {
 
 pub struct Painter<'a> {
     dc: &'a ID2D1DeviceContext,
-    gfx: &'a Gfx,
+    gfx: &'a Studio,
     base: Matrix3x2,
     pub scale: f32,
     pub size: (f32, f32),
@@ -195,7 +211,7 @@ fn v2(x: f32, y: f32) -> Vector2 {
 }
 
 impl<'a> Painter<'a> {
-    pub(crate) fn new(dc: &'a ID2D1DeviceContext, gfx: &'a Gfx, base: Matrix3x2, scale: f32, size: (f32, f32)) -> Self {
+    pub(crate) fn new(dc: &'a ID2D1DeviceContext, gfx: &'a Studio, base: Matrix3x2, scale: f32, size: (f32, f32)) -> Self {
         unsafe {
             dc.SetTransform(&base);
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
@@ -352,6 +368,24 @@ impl<'a> Painter<'a> {
             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
             self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+    }
+    /// The same in a typeface of its own; the usual one if it is not there.
+    pub fn text_in(&self, family: &str, s: &str, a: Rect, t: TextStyle) {
+        if family.is_empty() || !self.gfx.shared.has_family(family) {
+            return self.text(s, a, t);
+        }
+        let (Some(b), Ok(l)) = (self.brush(t.color), self.gfx.shared.layout_in(family, s, t.size, t.weight)) else { return };
+        unsafe {
+            let _ = l.SetMaxWidth(a.w);
+            let _ = l.SetMaxHeight(a.h);
+            let _ = l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = l.SetTextAlignment(match t.align {
+                Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+                Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+            });
+            self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
         }
     }
     pub fn measure(&self, s: &str, size: f32, weight: u16) -> f32 {

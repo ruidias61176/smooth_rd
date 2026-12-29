@@ -61,6 +61,20 @@ choice!(
     /// What kind of file a screenshot becomes.
     Format { Png, Jpg }
 );
+choice!(
+    /// The order of things to do. Those that are done come last in any case.
+    TodoBy { Priority, Day, Added }
+);
+choice!(
+    /// To which side the clock on the desktop is written.
+    Align { Right, Center, Left }
+);
+choice!(
+    /// Behind the clock on the desktop: nothing, a shade that everything can be read on, or glass.
+    Ground { Clear, Shade, Card }
+);
+choice!(Ink { White, Accent, Black });
+choice!(DeskSize { Medium, Small, Large, Huge });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Size {
@@ -153,6 +167,8 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub files: Files,
+    pub desk: Desk,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -251,6 +267,7 @@ pub struct Home {
     pub notifications: bool,
     pub calendar: bool,
     pub focus_minutes: i64,
+    pub todo_by: TodoBy,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -316,6 +333,70 @@ pub struct Feeds {
     pub github: String,
     pub calendars: Vec<String>,
     pub clipboard: bool,
+}
+
+/// The clock, the next events and what is to do, on the desktop behind all windows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Desk {
+    pub on: bool,
+    /// Where it is between the edges of the screen, 0–1.
+    pub x: f32,
+    pub y: f32,
+    pub size: DeskSize,
+    pub align: Align,
+    pub ground: Ground,
+    pub ink: Ink,
+    /// Of the clock and the date; empty for the one of everything else.
+    pub font: String,
+    pub clock: bool,
+    pub date: bool,
+    pub year: bool,
+    pub agenda: bool,
+    pub todo: bool,
+}
+impl Default for Desk {
+    fn default() -> Self {
+        Self {
+            on: false,
+            x: 0.97,
+            y: 0.06,
+            size: DeskSize::Medium,
+            align: Align::Right,
+            ground: Ground::Clear,
+            ink: Ink::White,
+            font: String::new(),
+            clock: true,
+            date: true,
+            year: true,
+            agenda: true,
+            todo: true,
+        }
+    }
+}
+impl DeskSize {
+    pub fn factor(self) -> f32 {
+        match self {
+            DeskSize::Small => 0.75,
+            DeskSize::Medium => 1.0,
+            DeskSize::Large => 1.35,
+            DeskSize::Huge => 1.8,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Files {
+    /// Folders open in the file window of Smooth.
+    pub own: bool,
+    /// It was put on the bar once. Whoever takes it away wants it so.
+    pub offered: bool,
+}
+impl Default for Files {
+    fn default() -> Self {
+        Self { own: true, offered: false }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -395,7 +476,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25, todo_by: TodoBy::Priority }
     }
 }
 impl Default for WeatherCfg {
@@ -475,6 +556,8 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            files: section(&t, "files"),
+            desk: section(&t, "desk"),
         };
         c.repair();
         c
@@ -508,6 +591,9 @@ impl Config {
         self.bar.files.retain(|f| pins.contains(f) && once.insert(f.clone()));
         self.shots.prefix = crate::shots::clean_prefix(&self.shots.prefix);
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        for v in [&mut self.desk.x, &mut self.desk.y] {
+            *v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.5 };
+        }
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
     pub fn load(path: &Path) -> Config {

@@ -3,7 +3,21 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## 0.5.7
+## 0.6.0
+
+### Novo
+
+- **Explorador do Smooth**: uma janela própria para as tuas pastas, em vez da do Windows. Abre por colunas, com pré-visualização de imagens,
+  PDF e texto, separadores, favoritos, cores nas pastas e pesquisa nas subpastas. Está na barra e abre também quando carregas numa pasta
+  fixa. O Explorador do Windows continua lá: desligas isto em Definições → Barra → As pastas abrem no Smooth.
+- **Duas pastas** lado a lado, para copiar e mover de uma para a outra, com progresso, cancelar e anular (Ctrl+Z). Eliminar vai para a
+  Reciclagem. É o Windows que faz o trabalho e que pergunta antes de substituir alguma coisa.
+- **Reciclagem** na ilha dos ficheiros. O ícone muda quando está cheia, e podes escolher os dois. Larga ficheiros em cima para os eliminar;
+  o botão direito permite esvaziá-la.
+- **No Ambiente de Trabalho**: relógio, data, próximos eventos e tarefas, atrás das janelas. Liga-se em Definições → No Ambiente de Trabalho,
+  onde escolhes o que mostra, o tamanho, a cor e o tipo de letra. Arrasta-o para onde quiseres.
+- As tarefas têm **prioridade**, na bandeira de cada uma ou escrevendo !, !! ou !!!, e ordenam-se por prioridade, por data ou como foram
+  escritas.
 
 ### Melhor
 

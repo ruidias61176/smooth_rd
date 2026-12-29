@@ -82,6 +82,36 @@ pub struct Todo {
     pub text: String,
     pub done: bool,
     pub day: Date,
+    /// How much it matters: 0 not said, 1 little, 2 more, 3 most.
+    #[serde(default)]
+    pub level: u8,
+}
+/// `Send the report !!` → the text, and 2.
+pub fn level_of(text: &str) -> (String, u8) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let marks = |w: Option<&&str>| w.filter(|w| w.chars().all(|c| c == '!')).map(|w| w.len().min(3) as u8);
+    match (marks(words.first()), marks(words.last())) {
+        _ if words.len() < 2 => (text.trim().into(), 0),
+        (Some(n), _) => (words[1..].join(" "), n),
+        (_, Some(n)) => (words[..words.len() - 1].join(" "), n),
+        _ => (text.trim().into(), 0),
+    }
+}
+/// In which order to show them. What is done sinks to the end.
+pub fn todo_order(v: &[Todo], by: crate::config::TodoBy) -> Vec<usize> {
+    use crate::config::TodoBy::*;
+    let mut o: Vec<usize> = (0..v.len()).collect();
+    o.sort_by_key(|i| {
+        let t = &v[*i];
+        let (level, day) = (3 - t.level.min(3) as i64, t.day.days());
+        let (a, b) = match by {
+            Priority => (level, day),
+            Day => (day, level),
+            Added => (0, 0),
+        };
+        (t.done, a, b, *i)
+    });
+    o
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -129,7 +159,7 @@ mod tests {
         std::fs::write(&p, "{oops").unwrap();
         let v: Vec<Todo> = load(&p);
         assert!(v.is_empty() && p.with_extension("bad").exists());
-        save(&p, &vec![Todo { text: "x".into(), done: true, day: Date::new(2026, 1, 2) }]).unwrap();
+        save(&p, &vec![Todo { text: "x".into(), done: true, day: Date::new(2026, 1, 2), level: 0 }]).unwrap();
         assert_eq!(load::<Vec<Todo>>(&p).len(), 1);
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_file(p.with_extension("bad"));
@@ -156,5 +186,19 @@ mod tests {
         s.add(d, "Edge", 60);
         assert_eq!((s.total(d), s.top(d, 1)), (210, vec![("Edge".into(), 120)]));
         assert_eq!(s.days.len(), 1);
+    }
+    #[test]
+    fn things_to_do_in_order() {
+        use crate::config::TodoBy::*;
+        assert_eq!(level_of("Enviar relatório !!"), ("Enviar relatório".into(), 2));
+        assert_eq!((level_of("!!!!! já"), level_of("Olá!"), level_of("!!")), (("já".into(), 3), ("Olá!".into(), 0), ("!!".into(), 0)));
+        let t = |level, d, done| Todo { text: String::new(), done, day: Date::new(2026, 12, d), level };
+        let v = [t(0, 5, false), t(3, 9, true), t(1, 7, false), t(3, 8, false), t(3, 6, false)];
+        assert_eq!(todo_order(&v, Priority), [4, 3, 2, 0, 1]);
+        assert_eq!(todo_order(&v, Day), [0, 4, 2, 3, 1]);
+        assert_eq!(todo_order(&v, Added), [0, 2, 3, 4, 1]);
+        // Written down before there were priorities.
+        let old: Todo = serde_json::from_str(r#"{"text":"x","done":false,"day":{"y":2026,"m":1,"d":2}}"#).unwrap();
+        assert_eq!(old.level, 0);
     }
 }

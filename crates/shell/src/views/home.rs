@@ -3,6 +3,7 @@ use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
+use smooth_core::config::TodoBy;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::stash::StashKind;
@@ -103,7 +104,16 @@ pub fn draw(ui: &mut Ui) {
         let mut list = a.cut_top(LIST);
         a.cut_top(10.0);
         if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+            let mut b = list.cut_bottom(36.0);
+            let (name, next) = match h.todo_by {
+                TodoBy::Priority => (tr("Sorted by priority"), TodoBy::Day),
+                TodoBy::Day => (tr("Sorted by date"), TodoBy::Added),
+                TodoBy::Added => (tr("As they were added"), TodoBy::Priority),
+            };
+            let k = b.cut_right(36.0);
+            ui.icon_button(k.center(34.0, 34.0), g::SORT, name, Act::Set(std::rc::Rc::new(move |c| c.home.todo_by = next)));
+            b.cut_right(6.0);
+            ui.field(b, Field::Todo, tr("Add a to-do; !! says it matters"), Some(g::ADD), 13.0);
             list.cut_bottom(6.0);
         }
         let rows = rows(st, on);
@@ -236,6 +246,22 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Notes => st.notes.len(),
     }
 }
+pub fn level_name(l: u8) -> &'static str {
+    match l {
+        0 => tr("No priority"),
+        1 => tr("Low priority"),
+        2 => tr("Medium priority"),
+        _ => tr("High priority"),
+    }
+}
+pub fn level_colour(c: &smooth_core::color::Palette, l: u8) -> smooth_core::color::Color {
+    match l {
+        0 => c.faint,
+        1 => smooth_core::color::rgb(0x4fa3e8),
+        2 => c.warn,
+        _ => c.bad,
+    }
+}
 fn row_height(t: Tab) -> f32 {
     match t {
         Tab::Stash => 46.0,
@@ -289,7 +315,8 @@ pub fn body(ui: &mut Ui) {
             ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
         Tab::Todo => {
-            for (i, t) in st.todos.iter().enumerate() {
+            for i in smooth_core::store::todo_order(&st.todos, st.cfg.home.todo_by) {
+                let t = &st.todos[i];
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let s = ui.spot(hit, &t.text, 10.0, Act::TodoDone(i));
@@ -304,6 +331,18 @@ pub fn body(ui: &mut Ui) {
                 }
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::TodoDelete(i));
+                let flag = r.cut_right(28.0).center(26.0, 26.0);
+                ui.icon_button(flag, if t.level > 0 { g::FLAG } else { g::FLAG_EMPTY }, level_name(t.level), Act::TodoLevel(i));
+                if t.level > 0 && !t.done {
+                    ui.p.icon(g::FLAG, flag, 13.0, level_colour(&c, t.level));
+                }
+                if !t.done && t.day != st.today() {
+                    let day = smooth_core::folders::when(t.day.at(0), st.now, true);
+                    let day = if t.day == st.today().add(1) { tr("tomorrow").to_string() } else { day };
+                    let w = ui.p.measure(&day, 11.5, 400) + 4.0;
+                    ui.right(&day, r.cut_right(w), 11.5, 400, if t.day < st.today() { c.warn } else { c.dim });
+                    r.cut_right(8.0);
+                }
                 ui.text(&t.text, r, 13.0, 400, if t.done { c.faint } else { c.text });
             }
         }

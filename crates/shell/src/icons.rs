@@ -1,4 +1,5 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
+use smooth_core::folders;
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, image};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
@@ -19,6 +20,14 @@ pub fn load(key: &str) -> Option<Pixels> {
     }
     if let Some(p) = key.strip_prefix(BIG) {
         return image::load(p, crate::jobs::BIG).ok().or_else(|| apps::preview(p, 256));
+    }
+    if let Some(w) = match key {
+        folders::APP_ID => Some(apps::Stock::Folder),
+        folders::BIN_ID => Some(apps::Stock::Bin),
+        folders::BIN_FULL => Some(apps::Stock::FullBin),
+        _ => None,
+    } {
+        return apps::stock(w, SIZE.load(Relaxed));
     }
     if let Some(p) = key.strip_prefix("wall:") {
         return image::load(p, 280).ok();

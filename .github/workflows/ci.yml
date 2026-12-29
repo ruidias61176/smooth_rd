@@ -42,3 +42,34 @@ jobs:
         with:
           name: smooth-x64
           path: target/release/smooth.exe
+      # On a real Windows with a desktop: the window opens, shows the folder, and nothing crashes. The picture is for looking at.
+      - name: The file window and the desktop clock
+        shell: pwsh
+        run: |
+          $env:SMOOTH_HOME = "$env:RUNNER_TEMP\smooth"
+          New-Item -ItemType Directory $env:SMOOTH_HOME | Out-Null
+          "[general]`nwelcomed = true`nlanguage = `"pt`"`n[desk]`non = true`nground = `"shade`"" | Set-Content "$env:SMOOTH_HOME\config.toml"
+          Start-Process target\release\smooth.exe -ArgumentList '--try'
+          Start-Sleep 12
+          Start-Process target\release\smooth.exe -ArgumentList '--files', 'C:\Windows'
+          Start-Sleep 12
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $p = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $p.Save("$env:RUNNER_TEMP\screen.png")
+          $w = Get-Process smooth | Where-Object MainWindowTitle -eq 'Windows'
+          # A window that shows nothing has one colour.
+          $seen = @{}
+          for ($x = 0; $x -lt $b.Width; $x += 7) { for ($y = 0; $y -lt $b.Height; $y += 7) { $seen[$p.GetPixel($x, $y).ToArgb()] = 1 } }
+          $all = (Get-Process smooth | ForEach-Object { "$($_.Id) '$($_.MainWindowTitle)' $([int]($_.WorkingSet64 / 1MB)) MB" }) -join '; '
+          Write-Output "::notice::screen $($b.Width)x$($b.Height), $($seen.Count) colours; $all"
+          $crash = Get-Content "$env:SMOOTH_HOME\crash*.txt" -Raw -ErrorAction SilentlyContinue
+          if ($crash) { Write-Output "::error::$(($crash -join ' ').Substring(0, [Math]::Min(1500, ($crash -join ' ').Length)) -replace "`r?`n", ' | ')"; exit 1 }
+          if (-not $w) { Write-Output '::error::the file window did not open'; exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screen
+          path: ${{ runner.temp }}/screen.png
+          if-no-files-found: ignore

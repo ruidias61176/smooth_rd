@@ -230,6 +230,7 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    pub desk: Option<crate::desk::Desk>,
     quit: bool,
 }
 
@@ -333,6 +334,7 @@ impl App {
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
             quit: false,
+            desk: None,
         };
         a.tidy();
         a.look();
@@ -344,6 +346,7 @@ impl App {
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
+        jobs::bin(&a.link);
         a.wallpaper();
         a.power();
         let now = Instant::now();
@@ -474,6 +477,7 @@ impl App {
         }
         self.check_focus();
         self.demand();
+        self.show_desk();
         crate::uia::publish(self);
     }
 
@@ -775,6 +779,8 @@ impl App {
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
+            Ev::Desk(t) => self.desk_touched(t),
+            Ev::Pin(files) => self.pin_files(files, Island::Files),
             Ev::Drag(h, at) => self.dragged(h, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
             e => self.input(e),
@@ -867,6 +873,9 @@ impl App {
     }
     /// Another window came to the front.
     fn activated(&mut self) {
+        if let Some(d) = &self.desk {
+            d.beside(wins::foreground());
+        }
         let h = wins::root_owner(wins::foreground());
         if self.screens.iter().any(|s| s.input == h) || h == 0 {
             return;
@@ -993,6 +1002,7 @@ impl App {
                 }
                 st.apps = v;
                 self.mend_pins();
+                self.first_time();
                 self.windows();
                 self.refresh_search();
                 self.dirty |= topic::APPS | topic::SEARCH;
@@ -1135,6 +1145,13 @@ impl App {
                     self.set(|c| kept.iter().for_each(|(old, new)| c.rename_pin(old, new)));
                 }
             }
+            Msg::Bin(full) => {
+                if full != st.bin {
+                    st.bin = full;
+                    self.dirty |= topic::APPS | topic::ICONS;
+                }
+            }
+            Msg::Failed(why) => self.say(tr("That did not work"), &why),
             Msg::Gone(path) => self.say(tr("This file is not there any more"), &path),
             Msg::ChosenIcon(id, path) => self.set(move |c| {
                 c.bar.icons.insert(id.clone(), path.clone());
@@ -1329,6 +1346,23 @@ impl App {
     }
 
     /// Exchange pins that cannot be started for the apps they stand for.
+    /// Once, the file window comes to the bar by itself, and the Recycle Bin to the files.
+    fn first_time(&mut self) {
+        use smooth_core::folders::{APP_ID, BIN_ID};
+        if self.st.cfg.files.offered || self.run.hands_off || self.run.trial {
+            return;
+        }
+        let (mut pins, mut files, apart) = (self.st.pins().to_vec(), self.st.cfg.bar.files.clone(), self.st.files_apart());
+        if !pins.iter().any(|p| p == APP_ID) {
+            pins.insert(0, APP_ID.into());
+            self.st.order.insert(0, APP_ID.into());
+        }
+        if apart && !pins.iter().any(|p| p == BIN_ID) {
+            pins.push(BIN_ID.into());
+            files.push(BIN_ID.into());
+        }
+        self.set(|c| (c.bar.pins, c.bar.files, c.files.offered) = (Some(pins), files, true));
+    }
     fn mend_pins(&mut self) {
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
@@ -1662,7 +1696,7 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github), (Field::Shots, &c.shots.prefix)] {
+                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::DeskFont, &c.desk.font), (Field::Github, &c.feeds.github), (Field::Shots, &c.shots.prefix)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }
                 self.st.autostart = crate::install::autostart();

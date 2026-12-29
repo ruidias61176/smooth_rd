@@ -72,6 +72,9 @@ pub enum Msg {
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     /// A pinned file that is not there any more.
     Gone(String),
+    /// Whether the Recycle Bin has anything in it.
+    Bin(bool),
+    Failed(String),
     /// Which pinned files are not there, and shortcuts that have a copy now: before and after.
     Checked(Vec<String>, Vec<(String, String)>),
     Wallpapers(Vec<String>),
@@ -289,12 +292,44 @@ pub fn apps(link: &Link) {
                 v.push(g);
             }
         }
+        v.push(os::apps::App { id: smooth_core::folders::APP_ID.into(), name: tr("Smooth Explorer").into(), ..Default::default() });
         v.sort_by_key(|a| a.name.chars().flat_map(|c| smooth_core::search::fold(c).to_lowercase()).collect::<String>());
         // A newer scan has started in the meantime.
         if APPS.load(SeqCst) == turn {
             link.send(Msg::Apps(v));
         }
     });
+}
+/// Is anything in the Recycle Bin? Nothing says when that changes, but looking costs next to nothing.
+pub fn bin(link: &Link) {
+    let link = link.clone();
+    thread("bin", move || {
+        let mut was = None;
+        loop {
+            let now = os::folder::bin_full();
+            if was != Some(now) {
+                was = Some(now);
+                link.send(Msg::Bin(now));
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+    });
+}
+/// Files let go over it.
+pub fn throw_away(link: &Link, files: Vec<String>) {
+    let link = link.clone();
+    let run = move || {
+        let ole = unsafe { windows::Win32::System::Ole::OleInitialize(None) };
+        let r = os::fileops::perform(&os::fileops::Op::Bin(files), 0, Arc::new(|_| {}), Default::default());
+        link.send(match r {
+            Ok(_) => Msg::Bin(os::folder::bin_full()),
+            Err(e) => Msg::Failed(e.message().trim().to_string()),
+        });
+        if ole.is_ok() {
+            unsafe { windows::Win32::System::Ole::OleUninitialize() };
+        }
+    };
+    let _ = std::thread::Builder::new().name("throw".into()).spawn(run);
 }
 /// Remove an app, and tell when it is gone. An uninstaller asks questions and starts others to do the
 /// work, so what counts is the list of Windows. After ten minutes nobody waits any more.
