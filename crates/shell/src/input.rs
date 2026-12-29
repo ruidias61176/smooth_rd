@@ -666,15 +666,31 @@ impl App {
     }
     /// It was held there long enough to mean it.
     pub fn ready_to_join(&mut self) {
-        if let (Grab::App(..), Some(key)) = (&self.grab, self.over.clone()) {
+        if let (Grab::App(_, win, _), Some(key)) = (&self.grab, self.over.clone()) {
+            let n = self.index(*win);
             self.poke(&key, Poke::Down);
+            // Anything else would become a new group, which has no name yet.
+            if let Some(n) = n.filter(|_| smooth_core::groups::find(&self.st.cfg.bar.groups, &key).is_some()) {
+                self.name_target(n, &key);
+            }
             self.st.joining = Some(key);
             self.dirty |= topic::APPS;
         }
     }
+    /// What the thing being dragged would go into says its name.
+    fn name_target(&mut self, n: usize, key: &str) {
+        self.hide_tip();
+        let monitor = self.screens[n].m.id;
+        let (Some(name), Some(from)) = (self.st.target_name(key), self.button_place(monitor, key)) else { return };
+        self.shown.tip = Some(Panel { what: What::Tip(name), monitor, from });
+        self.dirty |= topic::VIEW;
+    }
     fn unjoin(&mut self) {
         self.cancel(Tick::Join);
         self.over = None;
+        if self.st.joining.is_some() {
+            self.hide_tip();
+        }
         if let Some(key) = self.st.joining.take() {
             self.poke(&key, Poke::Up);
             self.dirty |= topic::APPS;
@@ -1256,6 +1272,10 @@ impl App {
                 let over = key.filter(|k| k == folders::BIN_ID || !self.st.links(k).is_empty()).or(panel);
                 let taken = over.is_some();
                 if self.st.joining != over {
+                    match &over {
+                        Some(key) => self.name_target(n, key),
+                        None => self.hide_tip(),
+                    }
                     self.st.joining = over;
                     self.dirty |= topic::APPS;
                 }
@@ -1275,6 +1295,7 @@ impl App {
             }
             None => {
                 self.pinning(None);
+                self.hide_tip();
                 self.st.joining = None;
                 self.dirty |= topic::APPS;
                 self.after(Tick::Unhover, 350)
@@ -1290,6 +1311,7 @@ impl App {
         use smooth_core::stash::StashKind;
         let to = self.st.pinning;
         if let Some(key) = self.st.joining.take() {
+            self.hide_tip();
             self.dirty |= topic::APPS;
             if files.is_empty() {
             } else if key == folders::BIN_ID {

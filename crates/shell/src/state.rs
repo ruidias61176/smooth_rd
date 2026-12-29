@@ -692,6 +692,14 @@ impl State {
     pub fn group(&self, id: u32) -> Option<&Group> {
         self.cfg.bar.groups.iter().find(|g| g.id == id)
     }
+    /// What to call a button that takes in what is dropped on it: a group, a folder with chosen links or the Recycle Bin.
+    pub fn target_name(&self, key: &str) -> Option<String> {
+        if let Some(g) = smooth_core::groups::find(&self.cfg.bar.groups, key) {
+            return Some(self.group_name(g));
+        }
+        let takes = key == smooth_core::folders::BIN_ID || !self.links(key).is_empty();
+        takes.then(|| self.app_name(key))
+    }
     /// Its name, or those of its apps.
     pub fn group_name(&self, g: &Group) -> String {
         if g.name.is_empty() {
@@ -837,6 +845,19 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn what_takes_things_in_has_a_name() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
+        let g = Group { id: 3, name: "Office".into(), apps: vec!["a".into(), "b".into()] };
+        let key = g.key();
+        st.cfg.bar.groups = vec![g];
+        st.cfg.bar.links.insert("C:\\Work".into(), vec!["C:\\Work\\One".into()]);
+        assert_eq!(st.target_name(&key).as_deref(), Some("Office"));
+        assert_eq!(st.target_name("C:\\Work").as_deref(), Some("Work"));
+        assert_eq!(st.target_name("a"), None);
+        st.cfg.bar.groups[0].name.clear();
+        assert_eq!(st.target_name(&key).as_deref(), Some("a, b"));
     }
     #[test]
     fn a_holiday_lasts_all_day() {

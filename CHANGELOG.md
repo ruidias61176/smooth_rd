@@ -8,6 +8,7 @@ those who use Smooth: what they will notice, in plain words.
 ### Novo
 
 - Podes mudar a **saudação** ("Bom dia, Rui") em Definições → Geral: uma para cada parte do dia ou sempre a mesma, com ou sem o teu nome.
+- Quando arrastas um ícone para um **grupo** da barra, aparece o nome do grupo. O mesmo acontece ao levares ficheiros para a Reciclagem ou para uma pasta com links escolhidos.
 
 ## 0.6.2
 
