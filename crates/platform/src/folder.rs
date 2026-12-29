@@ -117,13 +117,55 @@ pub fn empty_bin() -> bool {
     unsafe { SHEmptyRecycleBinW(None, None, 0).is_ok() }
 }
 
-/// The picture somebody has given to a folder. Windows writes down in the folder itself which one it is.
+/// The picture somebody has given to a folder. Windows writes down in the folder itself which one it is. A yellow folder with
+/// something small on it, as programs give to theirs, is none: here folders have a look of their own.
 pub fn own_icon(dir: &str, px: i32) -> Option<Pixels> {
     let b = std::fs::read(folders::join(dir, "desktop.ini")).ok()?;
-    names_icon(&words(&b)).then(|| crate::apps::icon(dir, px)).flatten()
+    let from = icon_file(&words(&b))?;
+    if from.to_lowercase().ends_with(".ico") {
+        let path = if from.contains(':') || from.starts_with("\\\\") { from } else { folders::join(dir, &from) };
+        // Straight from the file: Windows goes on showing the old one for a while.
+        return image::load(&path, px as u32).ok().map(image::trim);
+    }
+    crate::apps::icon(dir, px).filter(|p| !yellow(p))
 }
-fn names_icon(ini: &[String]) -> bool {
-    ini.iter().filter_map(|l| l.split_once('=')).any(|(k, v)| ["iconresource", "iconfile"].contains(&k.trim().to_lowercase().as_str()) && !v.trim().is_empty())
+/// The file named as its picture.
+fn icon_file(ini: &[String]) -> Option<String> {
+    let find = |want: &str| ini.iter().filter_map(|l| l.split_once('=')).find(|(k, _)| k.trim().eq_ignore_ascii_case(want)).map(|(_, v)| v.trim());
+    let v = find("IconResource").filter(|v| !v.is_empty()).or_else(|| find("IconFile"))?;
+    // Which one of those in the file comes after a comma.
+    let v = match v.rsplit_once(',') {
+        Some((f, n)) if n.trim().parse::<i32>().is_ok() => f,
+        _ => v,
+    };
+    let v = v.trim().trim_matches('"');
+    // `%SystemRoot%\...`
+    let v = match v.strip_prefix('%').and_then(|r| r.split_once('%')) {
+        Some((name, rest)) => std::env::var(name).map_or(v.to_string(), |x| x + rest),
+        None => v.to_string(),
+    };
+    (!v.is_empty()).then_some(v)
+}
+/// Whether this is the folder everybody knows, with or without something on it.
+fn yellow(p: &Pixels) -> bool {
+    let (mut all, mut like, mut black) = (0u32, 0u32, 0u32);
+    for c in p.bgra.as_chunks::<4>().0.iter().filter(|c| c[3] > 200) {
+        let [b, g, r] = [c[0] as i32, c[1] as i32, c[2] as i32];
+        all += 1;
+        // A warning sign is yellow too.
+        black += (r.max(g).max(b) < 70) as u32;
+        // Red and green well above blue, red the most: from amber to pale yellow.
+        like += (r > 150 && r >= g && g * 10 > r * 6 && g - b > 40) as u32;
+    }
+    all > 0 && like * 10 > all * 7 && black * 33 < all
+}
+/// The picture a pin on the bar has: chosen there, or that of its shortcut.
+pub fn pin_icon(key: &str, px: i32) -> Option<Pixels> {
+    let end = key.to_lowercase();
+    if [".png", ".jpg", ".jpeg", ".ico", ".webp", ".bmp"].iter().any(|e| end.ends_with(e)) {
+        return image::load(key, px as u32).ok().map(image::trim);
+    }
+    crate::apps::icon(key, px).filter(|p| !yellow(p))
 }
 
 /// Tells which of some folders have changed, until it is dropped.
@@ -296,10 +338,18 @@ mod tests {
     }
     #[test]
     fn folders_with_a_picture() {
-        let v = |s: &str| s.lines().map(str::to_string).collect::<Vec<_>>();
-        assert!(names_icon(&v("[.ShellClassInfo]\r\nIconResource=D:\\icons\\ev.ico,0")));
-        assert!(names_icon(&v("[.ShellClassInfo]\niconfile = x.ico")));
-        assert!(!names_icon(&v("[.ShellClassInfo]\nInfoTip=x\nIconResource=")), "only a tip");
+        let f = |s: &str| icon_file(&s.lines().map(str::to_string).collect::<Vec<_>>());
+        assert_eq!(f("[.ShellClassInfo]\r\nIconResource=D:\\icons\\ev, 2.ico,0").as_deref(), Some("D:\\icons\\ev, 2.ico"));
+        assert_eq!(f("[.ShellClassInfo]\nIconFile = x.ico\nIconIndex=0").as_deref(), Some("x.ico"));
+        assert_eq!(f("[.ShellClassInfo]\nInfoTip=x\nIconResource="), None, "only a tip");
+        let of = |c: [u8; 4]| Pixels { w: 8, h: 8, bgra: c.repeat(64) };
+        // Windows 10, Windows 11 and what Dropbox draws on.
+        assert!(yellow(&of([0x5d, 0xca, 0xff, 255])) && yellow(&of([0x3a, 0xb0, 0xf5, 255])) && yellow(&of([0x80, 0xdd, 0xff, 255])));
+        let sign = Pixels { w: 8, h: 8, bgra: [[0x10, 0xc0, 0xff, 255].repeat(54), [0x10, 0x10, 0x10, 255].repeat(10)].concat() };
+        assert!(!yellow(&sign), "a warning sign");
+        for other in [[0xf0, 0xa0, 0x20, 255], [0x40, 0xa0, 0x30, 255], [0x20, 0x70, 0xe8, 255], [0xff, 0x60, 0x00, 255], [0xf0, 0xf0, 0xf0, 255]] {
+            assert!(!yellow(&of(other)), "{other:?}");
+        }
     }
     #[test]
     fn old_and_new_text() {

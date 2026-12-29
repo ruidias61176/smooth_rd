@@ -119,10 +119,10 @@ impl V<'_, '_> {
     }
     /// The picture somebody gave to this folder, once it is there.
     fn own(&self, path: &str, marked: bool) -> Option<std::rc::Rc<smooth_compose::Bitmap>> {
-        if !marked {
-            return None;
-        }
-        let key = format!("own:{path}");
+        marked.then(|| self.picture(own_key(path))).flatten()
+    }
+    /// One of the small pictures, or `None` while it is not there yet and when there is none.
+    fn picture(&self, key: String) -> Option<std::rc::Rc<smooth_compose::Bitmap>> {
         let have = self.m.pics.borrow().get(&key).cloned();
         if have.is_none() {
             self.m.wanted.borrow_mut().push(key);
@@ -378,7 +378,7 @@ fn sides(v: &mut V, mut a: Rect) {
         rect(r.x + 8.0, r.y + 28.0, r.w - 16.0, r.h - 28.0)
     };
     let here = &m.t().place().at;
-    let one = |v: &mut V, r: Rect, name: &str, path: &str, dir: bool| {
+    let one = |v: &mut V, r: Rect, name: &str, path: &str, dir: bool, icon: Option<&str>| {
         let hit = Hit::Side(path.into(), dir);
         let (on, over) = (dir && f::same(path, here), m.drop.as_deref() == Some(path));
         if on || over || v.hot(&hit) {
@@ -388,7 +388,11 @@ fn sides(v: &mut V, mut a: Rect) {
             v.p.stroke(r, 9.0, 1.5, c.accent);
         }
         let e = Entry { name: f::name(path).into(), folder: dir, marked: dir, ..Default::default() };
-        v.symbol(rect(r.x + 8.0, r.cy() - 7.5, 18.0, 15.0), path, &e);
+        let at = rect(r.x + 8.0, r.cy() - 7.5, 18.0, 15.0);
+        match icon.and_then(|i| v.picture(format!("bar:{i}"))) {
+            Some(b) => v.p.image_fit(&b, at.center(19.0, 19.0), 1.0),
+            None => v.symbol(at, path, &e),
+        }
         v.text(name, rect(r.x + 36.0, r.y, r.w - 42.0, r.h), TEXT, 400, c.text);
         v.spot(r, hit);
     };
@@ -396,13 +400,13 @@ fn sides(v: &mut V, mut a: Rect) {
     if !fav.is_empty() {
         let r = head(v, &mut a, fav.len(), ROW, tr("Favourites"));
         for (i, p) in fav.iter().enumerate() {
-            one(v, rect(r.x, r.y + i as f32 * ROW, r.w, ROW), &m.shown_name(p), p, true);
+            one(v, rect(r.x, r.y + i as f32 * ROW, r.w, ROW), &m.shown_name(p), p, true, None);
         }
     }
     if !m.on_bar.is_empty() {
         let r = head(v, &mut a, m.on_bar.len(), ROW, tr("On the bar of Smooth"));
-        for (i, (n, p, dir)) in m.on_bar.iter().enumerate() {
-            one(v, rect(r.x, r.y + i as f32 * ROW, r.w, ROW), n, p, *dir);
+        for (i, x) in m.on_bar.iter().enumerate() {
+            one(v, rect(r.x, r.y + i as f32 * ROW, r.w, ROW), &x.name, &x.path, x.folder, x.icon.as_deref());
         }
     }
     if !m.drives.is_empty() {

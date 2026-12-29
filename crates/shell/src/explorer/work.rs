@@ -16,13 +16,22 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
 
+/// One of the files on the bar.
+pub struct Pin {
+    pub name: String,
+    pub path: String,
+    pub folder: bool,
+    /// Where its picture on the bar comes from, if it is not that of the file.
+    pub icon: Option<String>,
+}
+
 pub enum Msg {
     Read(String, Result<Vec<Entry>, String>),
     Changed(String),
     Sides {
         drives: Vec<Drive>,
         usual: Vec<String>,
-        bar: Vec<(String, String, bool)>,
+        bar: Vec<Pin>,
         names: HashMap<String, String>,
     },
     /// More of what was looked for, and whether that was all.
@@ -98,7 +107,12 @@ pub fn sides(post: Post<Msg>) {
             let link = id.to_lowercase().ends_with(".lnk");
             let path = if link { apps::link_target(id).unwrap_or_default() } else { id.clone() };
             if path.contains(":\\") && Path::new(&path).exists() {
-                bar.push((util::file_stem(if link { id } else { &path }), path.clone(), Path::new(&path).is_dir()));
+                bar.push(Pin {
+                    name: util::file_stem(if link { id } else { &path }),
+                    folder: Path::new(&path).is_dir(),
+                    icon: cfg.bar.icons.get(id).cloned().or_else(|| link.then(|| id.clone())),
+                    path,
+                });
             }
         }
         let names = usual.iter().filter_map(|p| Some((p.to_lowercase(), folder::shown_name(p)?))).collect();
@@ -153,7 +167,8 @@ pub fn peeker(post: Post<Msg>) -> Sender<(String, Entry)> {
     });
     tx
 }
-/// Small pictures for lists, by key: `icon:`, `pic:` and, for folders with a picture of their own, `own:` with a path.
+/// Small pictures for lists, by key: `icon:`, `pic:` and, for folders with a picture of their own, `own:` with a path. `bar:`
+/// is what a pin on the bar shows.
 pub fn pictures(post: Post<Msg>) -> Sender<String> {
     let (tx, rx) = channel::<String>();
     thread("pictures", move || {
@@ -164,6 +179,7 @@ pub fn pictures(post: Post<Msg>) -> Sender<String> {
                     _ => None,
                 }),
                 Some(("own", p)) => folder::own_icon(p, 128),
+                Some(("bar", p)) => folder::pin_icon(p, 64),
                 Some((_, p)) => apps::icon(p, 48),
                 None => None,
             };

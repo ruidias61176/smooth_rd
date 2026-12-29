@@ -95,6 +95,19 @@ fn on_taskbar(h: HWND) -> bool {
     }
 }
 
+/// Tell others which app a window of ours belongs to. What is said for the whole program cannot be read from outside.
+pub fn name_app(h: isize, app: &str) -> Result<()> {
+    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+    unsafe {
+        let s: IPropertyStore = SHGetPropertyStoreForWindow(hwnd(h))?;
+        let mut v = PROPVARIANT::default();
+        let a = &mut *v.Anonymous.Anonymous;
+        a.vt = windows::Win32::System::Variant::VT_LPWSTR;
+        // Freed with the variant.
+        a.Anonymous.pwszVal = SHStrDupW(&HSTRING::from(app))?;
+        s.SetValue(&PKEY_AppUserModel_ID, &v)
+    }
+}
 fn window_aumid(h: HWND) -> Option<String> {
     unsafe {
         let s: IPropertyStore = SHGetPropertyStoreForWindow(h).ok()?;
@@ -553,6 +566,17 @@ pub fn describe(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The bar finds the button of a window by this.
+    #[test]
+    fn a_window_can_say_whose_it_is() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+            let h = CreateWindowExW(Default::default(), w!("STATIC"), w!("x"), WS_OVERLAPPED, 0, 0, 10, 10, None, None, None, None).unwrap();
+            name_app(id(h), "Smooth.Files").unwrap();
+            assert_eq!(window_aumid(h).as_deref(), Some("Smooth.Files"));
+            let _ = DestroyWindow(h);
+        }
+    }
 
     #[test]
     fn a_program_windows_never_saw_as_a_game_is_not_listed() {

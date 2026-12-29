@@ -1,6 +1,6 @@
 //! What the file window shows and what comes of clicks and keys. It draws nothing and waits for nothing: slow things go to
 //! threads, and whatever opens a loop of its own (menus, dragging) is left in `after` for the window.
-use super::work::{self, Msg};
+use super::work::{self, Msg, Pin};
 use smooth_compose::painter::Shared;
 use smooth_compose::Bitmap;
 use smooth_core::color::Palette;
@@ -189,8 +189,8 @@ pub struct Model {
     pub dirs: HashMap<String, Listing>,
     pub drives: Vec<Drive>,
     pub usual: Vec<String>,
-    /// The files on the bar: name and path.
-    pub on_bar: Vec<(String, String, bool)>,
+    /// The files on the bar.
+    pub on_bar: Vec<Pin>,
     /// Folders Windows calls something else than they are called.
     pub names: HashMap<String, String>,
     pub field: Option<(Field, TextBox)>,
@@ -348,7 +348,7 @@ impl Model {
     }
     /// The nearest of the places at the side that this folder is in, or its drive.
     fn home_place(&self, at: &str) -> String {
-        let bar = self.on_bar.iter().filter(|b| b.2).map(|b| &b.1);
+        let bar = self.on_bar.iter().filter(|b| b.folder).map(|b| &b.path);
         let near = self.favourites().iter().chain(&self.usual).chain(bar).filter(|p| f::within(at, p)).max_by_key(|p| p.len());
         near.cloned().unwrap_or_else(|| f::chain(at).swap_remove(0))
     }
@@ -1312,6 +1312,10 @@ impl Model {
     }
 }
 
+/// Small letters: the same folder comes from different places.
+pub fn own_key(path: &str) -> String {
+    format!("own:{}", small(path))
+}
 pub fn scroll_key(list: usize, dir: &str) -> String {
     format!("{list}|{}", small(dir))
 }

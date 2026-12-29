@@ -189,6 +189,10 @@ impl App {
                 m.dirty = true;
                 if on {
                     m.refresh();
+                    // Somebody may have given a folder another picture. The old ones stay until the new ones are here.
+                    for k in m.pics.borrow().keys().filter(|k| k.starts_with("own:") || k.starts_with("bar:")) {
+                        let _ = self.pics.send(k.clone());
+                    }
                     self.look();
                 }
             }
@@ -789,6 +793,7 @@ fn start(path: &str) -> Result<()> {
         let me = id(win);
         let on = BOOL(1);
         let _ = DwmSetWindowAttribute(win, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
+        let _ = wins::name_app(me, APP_ID);
         let round = DWMWCP_ROUND;
         let _ = DwmSetWindowAttribute(win, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as _, 4);
         work::OWNER.store(me, Relaxed);
@@ -859,7 +864,7 @@ pub fn demo(p: &mut smooth_compose::Painter, name: &str, pal: smooth_core::color
     let mut m = Model::new(pal, true, Config::default(), kept, sh, Arc::new(|_| {}), false);
     m.usual = [r"C:\Work\EV", r"C:\Work\GAIAFORM", r"C:\Users\a\Desktop", r"C:\Users\a\Downloads"].map(String::from).to_vec();
     m.names = [(r"c:\users\a\desktop".to_string(), "Ambiente de trabalho".to_string()), (r"c:\users\a\downloads".into(), "Transferências".into())].into();
-    m.on_bar = vec![("EV_LX2030".into(), r"C:\Work\EV\LX2030\EV_LX2030.xlsx".into(), false), ("GF_LX2030".into(), r"C:\Work\GAIAFORM\GF_LX2030.xlsx".into(), false)];
+    m.on_bar = [r"C:\Work\EV\LX2030\EV_LX2030.xlsx", r"C:\Work\GAIAFORM\GF_LX2030.xlsx"].map(|p| work::Pin { name: util::file_stem(p), path: p.into(), folder: false, icon: None }).into();
     let drive = |r: &str, l: &str, free: u64, total: u64| smooth_platform::folder::Drive { root: r.into(), label: l.into(), free: free << 30, total: total << 30, fixed: true };
     m.drives = vec![drive("C:\\", "Sistema", 185, 476), drive("E:\\", "Dados", 740, 1000)];
     let at = r"C:\Work\EV\LX2030";

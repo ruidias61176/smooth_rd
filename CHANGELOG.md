@@ -8,6 +8,9 @@ those who use Smooth: what they will notice, in plain words.
 ### Corrigido
 
 - O ícone da Reciclagem muda quando fica vazia ou cheia. Restos de um Windows antigo num disco faziam-na parecer sempre cheia.
+- No Explorador do Smooth, cada pasta aparece com o mesmo ícone em todo o lado, e um ícone que mudes aparece quando voltas à janela. As
+  pastas fixas têm lá o ícone que têm na barra. As pastas amarelas do Windows e da Dropbox seguem o aspeto das outras.
+- A janela do Explorador do Smooth fica no botão dele na barra, e não num botão à parte.
 - No Explorador do Smooth, as colunas e o caminho começam na pasta em que entras, como o Ambiente de Trabalho ou as Transferências, e não
   no disco. A seta para cima continua a levar-te à pasta acima.
 
