@@ -73,6 +73,10 @@ choice!(
     /// Behind the clock on the desktop: nothing, a shade that everything can be read on, or glass.
     Ground { Clear, Shade, Card }
 );
+choice!(
+    /// The picture on the Start button. `Own` is among `icons`.
+    StartIcon { Spiral, Squares, Dots, Own }
+);
 choice!(Ink { White, Accent, Black });
 choice!(DeskSize { Medium, Small, Large, Huge });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
@@ -238,6 +242,7 @@ pub struct Bar {
     pub files: Vec<String>,
     /// Folders among the pins that show only some of what is in them: the pin, and the paths its panel has.
     pub links: BTreeMap<String, Vec<String>>,
+    pub start: StartIcon,
 }
 
 impl Bar {
@@ -474,6 +479,7 @@ impl Default for Bar {
             groups: vec![],
             files: vec![],
             links: BTreeMap::new(),
+            start: StartIcon::Spiral,
         }
     }
 }

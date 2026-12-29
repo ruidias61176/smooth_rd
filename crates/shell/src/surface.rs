@@ -473,7 +473,7 @@ impl Page {
                         let more = if s.magnify { 2.0 } else { 1.0 };
                         l.paint(s.r.w, s.r.h, k * more, |p| {
                             let a = p.area();
-                            draw_sprite(p, if s.draw == Drawn::Mark { &cx.st.bar } else { &cx.st.pal }, &s.draw, a)
+                            draw_sprite(p, if matches!(s.draw, Drawn::Mark(_)) { &cx.st.bar } else { &cx.st.pal }, &s.draw, a)
                         })?;
                         l.stretch()?;
                         l.visual.SetSize(Vector2 { X: r.w, Y: r.h })?;
@@ -481,7 +481,7 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if s.draw == Drawn::Mark { r.h / 2.0 } else { self.ground(cx, r.h) };
+                        let ground = if matches!(s.draw, Drawn::Mark(_)) { r.h / 2.0 } else { self.ground(cx, r.h) };
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
@@ -567,7 +567,7 @@ impl Page {
         if std::mem::replace(&mut self.turned, on) == on {
             return Ok(());
         }
-        match self.sprites.values().find(|l| l.sprite.draw == Drawn::Mark).and_then(|l| l.pic.as_ref()) {
+        match self.sprites.values().find(|l| matches!(l.sprite.draw, Drawn::Mark(_))).and_then(|l| l.pic.as_ref()) {
             Some((_, l)) => go(&l.visual, h!("RotationAngleInDegrees"), None, if on { 90.0 } else { 0.0 }, cx.motion.panel(), Duration::ZERO),
             None => Ok(()),
         }

@@ -249,6 +249,13 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications, codes and the volume.")),
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
+            l.section(tr("Start button"));
+            let mut v = picks!(cfg.bar.start, bar.start; tr("Spiral") => StartIcon::Spiral, tr("Squares") => StartIcon::Squares, tr("Dots") => StartIcon::Dots).to_vec();
+            if cfg.bar.icons.contains_key(super::bar::START) {
+                v.push((tr("Picture"), cfg.bar.start == StartIcon::Own, Rc::new(|c| c.bar.start = StartIcon::Own)));
+            }
+            l.pick(tr("Its icon"), "", &v);
+            l.button(tr("A picture of your own"), tr("PNG, ICO or JPG"), tr("Choose"), Act::ChooseIcon(super::bar::START.into()));
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));

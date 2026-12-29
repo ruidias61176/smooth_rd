@@ -3,6 +3,7 @@
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
+use smooth_core::config::StartIcon;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -148,8 +149,8 @@ pub enum Drawn {
     /// The file window of Smooth.
     Files,
     Dot(Color),
-    /// The mark of Start.
-    Mark,
+    /// The picture of Start, in the colour of the user.
+    Mark(StartIcon),
     /// The first few apps of a group.
     Group(Vec<Drawn>),
 }
@@ -159,7 +160,8 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) | (Drawn::Missing, Drawn::Missing) | (Drawn::Files, Drawn::Files) => true,
+            (Drawn::Mark(a), Drawn::Mark(b)) => a == b,
+            (Drawn::Missing, Drawn::Missing) | (Drawn::Files, Drawn::Files) => true,
             (Drawn::Group(a), Drawn::Group(b)) => a == b,
             _ => false,
         }
@@ -424,7 +426,14 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
             }
         }
         // Its corners reach further than those of the icons beside it, so it is a little smaller.
-        Drawn::Mark => draw_mark(p, c, r.center(r.w.min(r.h) * 0.8, r.w.min(r.h) * 0.8)),
+        Drawn::Mark(which) => {
+            let r = r.center(r.w.min(r.h) * 0.8, r.w.min(r.h) * 0.8);
+            match which {
+                StartIcon::Squares => draw_tiles(p, c, r, 2),
+                StartIcon::Dots => draw_tiles(p, c, r, 3),
+                _ => draw_mark(p, c, r),
+            }
+        }
     }
 }
 
@@ -442,6 +451,20 @@ pub fn draw_mark(p: &Painter, c: &Palette, r: Rect) {
     p.fill_between(&parts, &[(0.0, light), (1.0, dark)], (x, y), (x + r.w, y + r.h));
 }
 
+/// Two by two squares, or three by three dots.
+fn draw_tiles(p: &Painter, c: &Palette, r: Rect, n: usize) {
+    let (k, dots) = (p.scale, n > 2);
+    let gap = ((r.w * if dots { 0.17 } else { 0.1 }) * k).round().max(1.0) / k;
+    let w = (r.w - gap * (n - 1) as f32) / n as f32;
+    let (light, dark) = (c.accent.mix(smooth_core::color::rgb(0xffffff), 0.18), c.accent.mix(smooth_core::color::rgb(0), 0.22));
+    for i in 0..n * n {
+        let (x, y) = (i % n, i / n);
+        // From light to dark across all of them, as the spiral.
+        let t = (x + y) as f32 / (2 * (n - 1)) as f32;
+        p.fill(rect(r.x + x as f32 * (w + gap), r.y + y as f32 * (w + gap), w, w), if dots { w / 2.0 } else { w * 0.16 }, light.mix(dark, t));
+    }
+}
+
 /// `1,5 GB` style, short.
 pub fn bytes(n: u64) -> String {
     let n = n as f64;
@@ -453,4 +476,30 @@ pub fn bytes(n: u64) -> String {
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
     format!("{} {u}", smooth_core::i18n::decimal(s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// `SMOOTH_DRAW=folder` keeps the picture.
+    #[test]
+    fn start_buttons() {
+        let all = [StartIcon::Spiral, StartIcon::Squares, StartIcon::Dots];
+        assert!(Drawn::Mark(all[0]) == Drawn::Mark(all[0]) && Drawn::Mark(all[0]) != Drawn::Mark(all[1]));
+        let Ok(studio) = smooth_compose::Studio::new() else { return };
+        let c = Palette::new(true, smooth_core::color::rgb(0x7fd6a6), 0.9);
+        let (w, h) = (384u32, 128u32);
+        let bgra = studio.offscreen(w, h, 1.0, |p| {
+            p.fill(p.area(), 0.0, c.solid);
+            for (i, s) in all.into_iter().enumerate() {
+                draw_sprite(p, &c, &Drawn::Mark(s), rect(i as f32 * 128.0 + 16.0, 16.0, 96.0, 96.0));
+            }
+        });
+        if let (Ok(d), Ok(bgra)) = (std::env::var("SMOOTH_DRAW"), bgra) {
+            unsafe {
+                let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            }
+            smooth_platform::image::save_png(&std::path::Path::new(&d).join("start.png"), &smooth_platform::image::Pixels { w, h, bgra }).unwrap();
+        }
+    }
 }

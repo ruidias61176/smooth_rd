@@ -1177,6 +1177,9 @@ impl App {
             Msg::Failed(why) => self.say(tr("That did not work"), &why),
             Msg::Gone(path) => self.say(tr("This file is not there any more"), &path),
             Msg::ChosenIcon(id, path) => self.set(move |c| {
+                if id == crate::views::bar::START {
+                    c.bar.start = smooth_core::config::StartIcon::Own;
+                }
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
             Msg::Picked(p) => self.picked(p),

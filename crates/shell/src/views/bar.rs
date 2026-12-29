@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, StartIcon};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::folders;
@@ -17,7 +17,7 @@ pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
 pub const MOST_FILES: usize = 12;
 /// The sprite of the mark, among those of the apps.
-const START: &str = "start:";
+pub const START: &str = "start:";
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
@@ -459,6 +459,14 @@ pub fn level_color(c: &Palette, level: u8) -> Color {
     }
 }
 
+/// What is on the Start button. A picture that is gone or cannot be read gives way to the spiral.
+fn start(st: &State) -> Drawn {
+    let own = || st.icon(st.cfg.bar.icons.get(START)?);
+    match st.cfg.bar.start {
+        StartIcon::Own => own().map_or(Drawn::Mark(StartIcon::Spiral), |b| Drawn::Icon(b, 1.0)),
+        s => Drawn::Mark(s),
+    }
+}
 fn icon_or_letter(st: &State, id: &str, name: String) -> Drawn {
     match st.icon(st.cfg.bar.icons.get(id).map_or(id, |i| i)) {
         Some(b) => Drawn::Icon(b, 1.0),
@@ -498,7 +506,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     if !file {
         f.add(SLOT, |ui, r| {
             let a = r.center(36.0, 32.0);
-            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark, magnify: true, file });
+            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: start(st), magnify: true, file });
             let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
             s.alt = Act::Open(What::Menu(Menu::Power));
             s.pic = Some(START.into());

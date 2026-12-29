@@ -13,6 +13,8 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Melhor
 
+- Podes mudar o ícone do **botão Iniciar** em Definições → Barra: espiral, quadrados, pontos ou uma imagem tua. Os três primeiros seguem a
+  cor de destaque.
 - No Ambiente de Trabalho, as tarefas têm título, separado do relógio, com um "+" para acrescentar mais.
 
 ## 0.6.0
