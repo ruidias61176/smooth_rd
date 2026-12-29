@@ -51,15 +51,19 @@ pub fn shown_name(path: &str) -> Option<String> {
 }
 /// Desktop, downloads, documents, pictures: wherever the user has moved them.
 pub fn usual() -> Vec<String> {
-    [&FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures]
+    usual_named().into_iter().map(|u| u.1).collect()
+}
+/// The same with what they are, whatever Windows calls them here.
+pub fn usual_named() -> Vec<(&'static str, String)> {
+    [("desktop", &FOLDERID_Desktop), ("downloads", &FOLDERID_Downloads), ("documents", &FOLDERID_Documents), ("pictures", &FOLDERID_Pictures)]
         .into_iter()
-        .filter_map(|id| unsafe {
+        .filter_map(|(k, id)| unsafe {
             let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
             let s = p.to_string().ok();
             CoTaskMemFree(Some(p.0 as _));
-            s
+            Some((k, s?))
         })
-        .filter(|p| !p.is_empty())
+        .filter(|p| !p.1.is_empty())
         .collect()
 }
 

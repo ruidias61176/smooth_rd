@@ -675,8 +675,10 @@ impl Config {
         Config::parse(&t)
     }
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
-        crate::store::write_atomic(path, text.as_bytes())
+        crate::store::write_atomic(path, self.to_text()?.as_bytes())
+    }
+    pub fn to_text(&self) -> std::io::Result<String> {
+        toml::to_string_pretty(self).map_err(std::io::Error::other)
     }
 }
 

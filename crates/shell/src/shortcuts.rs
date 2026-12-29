@@ -21,12 +21,25 @@ fn keep_in(dir: &Path, id: &str) -> Option<String> {
         return None;
     }
     let from = Path::new(id);
+    let to = place(dir, id, from.file_name()?)?;
+    std::fs::copy(from, &to).ok()?;
+    Some(to.to_string_lossy().into_owned())
+}
+/// The copy of one from another computer, for the data in that folder.
+pub fn put(data: &Path, id: &str, bytes: &[u8]) -> Option<String> {
+    let name = smooth_core::folders::name(id);
+    if !smooth_core::folders::valid(name) {
+        return None;
+    }
+    let to = place(&data.join(KEPT.trim_matches('\\')), id, name.as_ref())?;
+    std::fs::write(&to, bytes).ok()?;
+    Some(to.to_string_lossy().into_owned())
+}
+fn place(dir: &Path, id: &str, name: &std::ffi::OsStr) -> Option<PathBuf> {
     let sum = id.to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
     let to = dir.join(format!("{sum:016x}"));
     std::fs::create_dir_all(&to).ok()?;
-    let to = to.join(from.file_name()?);
-    std::fs::copy(from, &to).ok()?;
-    Some(to.to_string_lossy().into_owned())
+    Some(to.join(name))
 }
 /// The copy has done its duty.
 pub fn forget(id: &str) {

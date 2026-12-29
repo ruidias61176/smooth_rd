@@ -40,6 +40,7 @@ pub enum Msg {
     /// A screenshot was saved, or what went wrong.
     Shot(Result<Saved, String>),
     ShotFolder(String),
+    Backup(crate::backup::Event),
     Captured(os::capture::Event),
     /// The pointer moves with something dragged out of the stash.
     Dragged,

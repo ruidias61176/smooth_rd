@@ -262,6 +262,7 @@ impl App {
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
+        st.undo_import = crate::backup::undo_path().exists();
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
@@ -983,6 +984,7 @@ impl App {
                 }
             },
             Msg::Shot(s) => self.shot_saved(s),
+            Msg::Backup(e) => self.backed_up(e),
             Msg::ShotFolder(p) => self.set(|c| c.shots.folder = p),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),

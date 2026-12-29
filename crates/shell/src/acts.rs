@@ -417,6 +417,9 @@ impl App {
                 self.close(false);
                 smooth_platform::capture::take(part);
             }
+            Act::Export => crate::backup::export(&self.link, self.mine()),
+            Act::Import => crate::backup::import(&self.link, self.mine()),
+            Act::UndoImport => crate::backup::undo(&self.link, self.mine()),
             Act::ShotFolder => {
                 if self.st.cfg.shots.folder.is_empty() {
                     jobs::choose_folder(&self.link);
@@ -647,6 +650,40 @@ impl App {
                 (c.bar.pins, c.bar.files) = (Some(pins), files);
             }
         });
+    }
+    fn mine(&self) -> crate::backup::Mine {
+        crate::backup::Mine { cfg: self.st.cfg.clone(), todos: self.st.todos.clone(), own: self.st.own.clone() }
+    }
+    pub fn backed_up(&mut self, e: crate::backup::Event) {
+        use crate::backup::Event;
+        match e {
+            Event::Saved(p) => self.say(tr("Everything is in the backup"), &p),
+            Event::Failed(why) => self.say(tr("The backup"), why),
+            Event::Read(m, missing) => {
+                // A field that is being written in would put the old text back.
+                self.close(true);
+                let crate::backup::Mine { cfg, todos, own } = *m;
+                (self.st.todos, self.st.own) = (todos, own);
+                (self.unsaved.todos, self.unsaved.own) = (true, true);
+                self.set(|c| *c = cfg);
+                // The folders may have other pictures now.
+                self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+                self.st.undo_import = crate::backup::undo_path().exists();
+                self.save();
+                self.after(Tick::Restyle, 0);
+                self.later(Tick::Pins, 300);
+                self.dirty = topic::ALL;
+                let rest = match missing {
+                    0 => String::new(),
+                    n => format!(
+                        "{} {}",
+                        tr("Not on this computer:"),
+                        smooth_core::i18n::plural(n as u64, "button of the bar", "buttons of the bar", ["przycisk paska", "przyciski paska", "przycisków paska"])
+                    ),
+                };
+                self.say(tr("Everything is as in the backup"), &rest);
+            }
+        }
     }
     /// Where a button is on the bar of a screen.
     pub fn button_place(&self, monitor: isize, key: &str) -> Option<Rect> {

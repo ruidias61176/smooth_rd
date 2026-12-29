@@ -171,7 +171,7 @@ fn what_is_kept() {
     // The picture of a folder goes along when it is moved, and a copy of the file is what is used.
     let png = join(&b.dir, "EV.PNG");
     std::fs::write(&png, b"picture").unwrap();
-    let copy = super::work::copy_icon(&std::path::Path::new(&b.dir).join("kept"), &png).unwrap();
+    let copy = super::work::copy_icon(&std::path::Path::new(&b.dir).join("kept"), &png, &std::fs::read(&png).unwrap()).unwrap();
     std::fs::remove_file(&png).unwrap();
     assert!(copy.ends_with(".png") && std::fs::read(&copy).unwrap() == b"picture");
     b.m.hear(Msg::Icon(r"C:\Dropbox\1_EV".into(), copy.clone()));

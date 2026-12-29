@@ -203,13 +203,12 @@ pub fn pictures(post: Post<Msg>) -> Sender<String> {
 pub fn choose_icon(post: Post<Msg>, path: String) {
     thread("icon", move || {
         if let Some(file) = crate::pick::file() {
-            post(Msg::Icon(path, copy_icon(&data_dir().join("folder-icons"), &file).unwrap_or(file)));
+            post(Msg::Icon(path, std::fs::read(&file).ok().and_then(|b| copy_icon(&data_dir().join("folder-icons"), &file, &b)).unwrap_or(file)));
         }
     });
 }
 /// Called by what is in it: another picture under the same name is another file.
-pub fn copy_icon(dir: &Path, file: &str) -> Option<String> {
-    let b = std::fs::read(file).ok()?;
+pub fn copy_icon(dir: &Path, file: &str, b: &[u8]) -> Option<String> {
     let sum = b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3));
     std::fs::create_dir_all(dir).ok()?;
     let to = dir.join(format!("{sum:016x}{}", f::split(f::name(file)).1.to_lowercase()));

@@ -265,6 +265,10 @@ pub enum Act {
     Capture(bool),
     /// Choose where they go, or back to the desktop.
     ShotFolder,
+    /// Everything into a file, out of one, and back to how it was before that.
+    Export,
+    Import,
+    UndoImport,
     Quit,
     RestartExplorer,
 }
@@ -465,6 +469,8 @@ pub struct State {
     /// Something is in the Recycle Bin.
     pub bin: bool,
     pub todos: Vec<Todo>,
+    /// There is something to go back to after reading a backup.
+    pub undo_import: bool,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -573,6 +579,7 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             shot_keys_taken: false,
+            undo_import: false,
             joining: None,
             told: Told::default(),
             calling: false,

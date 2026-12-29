@@ -3,7 +3,7 @@
 mod drag;
 mod model;
 pub mod view;
-mod work;
+pub mod work;
 
 use model::{After, Mode, Model};
 use smooth_compose::effect::Effect;
@@ -745,15 +745,23 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 }
 
 /// Ask the window to close and wait a moment for it: it would keep the program's file from being replaced or deleted. It
-/// stays if it is in the middle of copying something.
-pub fn leave() {
+/// stays if it is in the middle of copying something: then this is `false`.
+pub fn leave() -> bool {
     for _ in 0..30 {
         unsafe {
-            let Ok(h) = FindWindowW(CLASS, None) else { return };
+            let Ok(h) = FindWindowW(CLASS, None) else { return true };
             let _ = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+    false
+}
+/// What the file window keeps. Only written while it is closed.
+pub fn kept() -> Kept {
+    store::load(&store_path())
+}
+pub fn put(k: &Kept) -> std::io::Result<()> {
+    store::save(&store_path(), k)
 }
 /// The picture chosen in the file window for a folder.
 pub fn icon_of(path: &str) -> Option<String> {

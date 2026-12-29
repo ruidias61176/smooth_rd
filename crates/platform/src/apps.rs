@@ -430,6 +430,29 @@ pub fn link_target(lnk: &str) -> Option<String> {
     }
 }
 
+/// Make a shortcut lead to where `to` says its places are now.
+pub fn retarget(at: &Path, to: &dyn Fn(&str) -> String) -> Result<()> {
+    unsafe {
+        let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let f: IPersistFile = l.cast()?;
+        let name = HSTRING::from(at.as_os_str());
+        f.Load(&name, STGM_READWRITE)?;
+        let mut b = [0u16; 1024];
+        let text = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]);
+        l.GetPath(&mut b, std::ptr::null_mut(), 0)?;
+        l.SetPath(&HSTRING::from(to(&text(&b))))?;
+        b.fill(0);
+        if l.GetWorkingDirectory(&mut b).is_ok() && b[0] != 0 {
+            l.SetWorkingDirectory(&HSTRING::from(to(&text(&b))))?;
+        }
+        b.fill(0);
+        let mut n = 0;
+        if l.GetIconLocation(&mut b, &mut n).is_ok() && b[0] != 0 {
+            l.SetIconLocation(&HSTRING::from(to(&text(&b))), n)?;
+        }
+        f.Save(&name, true)
+    }
+}
 /// Put a shortcut to a program in a folder.
 pub fn write_link(at: &Path, exe: &str, args: &str, about: &str) -> Result<()> {
     unsafe {

@@ -14,12 +14,33 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Blocks, so call it on its own thread.
 pub fn file() -> Option<String> {
+    open(tr("Picture"), "*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp")
+}
+pub fn backup() -> Option<String> {
+    open(tr("Backup of Smooth"), &format!("*.{}", smooth_core::backup::EXT))
+}
+fn open(what: &str, files: &str) -> Option<String> {
     unsafe {
         CoUninitialize();
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
-        let name = HSTRING::from(tr("Picture"));
-        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.png;*.ico;*.jpg;*.jpeg;*.webp;*.bmp") }]).ok()?;
+        let (name, spec) = (HSTRING::from(what), HSTRING::from(files));
+        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
+        d.Show(None).ok()?;
+        d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
+    }
+}
+/// Where to write a backup. Windows asks before anything is replaced.
+pub fn save_as(name: &str, ext: &str) -> Option<String> {
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_ALL).ok()?;
+        let (what, spec) = (HSTRING::from(tr("Backup of Smooth")), HSTRING::from(format!("*.{ext}")));
+        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(what.as_ptr()), pszSpec: PCWSTR(spec.as_ptr()) }]).ok()?;
+        d.SetDefaultExtension(&HSTRING::from(ext)).ok()?;
+        d.SetFileName(&HSTRING::from(name)).ok()?;
+        d.SetOptions(d.GetOptions().ok()? | FOS_FORCEFILESYSTEM).ok()?;
         d.Show(None).ok()?;
         d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
     }
