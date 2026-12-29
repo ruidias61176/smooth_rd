@@ -168,6 +168,18 @@ fn what_is_kept() {
     b.m.favourite(r"c:\ONE");
     assert_eq!(b.m.favourites(), [r"C:\two"]);
     b.m.colour(r"C:\Two", Some(3));
+    // The picture of a folder goes along when it is moved, and a copy of the file is what is used.
+    let png = join(&b.dir, "EV.PNG");
+    std::fs::write(&png, b"picture").unwrap();
+    let copy = super::work::copy_icon(&std::path::Path::new(&b.dir).join("kept"), &png).unwrap();
+    std::fs::remove_file(&png).unwrap();
+    assert!(copy.ends_with(".png") && std::fs::read(&copy).unwrap() == b"picture");
+    b.m.hear(Msg::Icon(r"C:\Dropbox\1_EV".into(), copy.clone()));
+    assert_eq!(b.m.chosen_icon(r"c:\dropbox\1_ev"), Some(&copy));
+    b.m.cfg.bar.icons.insert(r"C:\Dropbox\2_GF".into(), "gf.ico".into());
+    assert_eq!(b.m.chosen_icon(r"C:\dropbox\2_gf").map(String::as_str), Some("gf.ico"), "as on the bar");
+    b.m.set_icon(r"C:\Dropbox\1_EV", None);
+    assert_eq!(b.m.chosen_icon(r"C:\Dropbox\1_EV"), None);
     b.m.add_tab(&b.dir.to_uppercase());
     assert_eq!(b.m.tabs.len(), 1, "the same folder is not opened twice");
     let k = b.m.keep();

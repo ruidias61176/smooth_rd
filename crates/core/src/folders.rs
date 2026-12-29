@@ -377,6 +377,8 @@ pub struct Kept {
     pub favourites: Option<Vec<String>>,
     /// By path in small letters: a place in [`COLOURS`].
     pub colours: BTreeMap<String, usize>,
+    /// By path in small letters: the picture of a folder. What Windows keeps in the folder itself, other programs write over.
+    pub icons: BTreeMap<String, String>,
     pub hidden: bool,
     pub by: By,
     pub down: bool,

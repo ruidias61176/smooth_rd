@@ -682,6 +682,8 @@ impl Model {
             }
             let old = std::mem::take(&mut self.kept.colours);
             self.kept.colours = old.into_iter().map(|(k, c)| (new(&k).map_or(k, |n| small(&n)), c)).collect();
+            let old = std::mem::take(&mut self.kept.icons);
+            self.kept.icons = old.into_iter().map(|(k, i)| (new(&k).map_or(k, |n| small(&n)), i)).collect();
         }
     }
 
@@ -756,6 +758,7 @@ impl Model {
             Msg::Pic(k, p) => {
                 self.pics.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
             }
+            Msg::Icon(p, file) => self.set_icon(&p, Some(file)),
             Msg::NoPic(k) => drop(self.pics.borrow_mut().entry(k).or_insert(None)),
             Msg::Go(p) => self.go(&p),
             Msg::Tab(dir, name) => {
@@ -1073,6 +1076,17 @@ impl Model {
     }
     pub fn is_favourite(&self, path: &str) -> bool {
         self.favourites().iter().any(|x| f::same(x, path))
+    }
+    /// The picture chosen here for this folder, or for the bar.
+    pub fn chosen_icon(&self, path: &str) -> Option<&String> {
+        self.kept.icons.get(&small(path)).or_else(|| self.cfg.bar.icons.iter().find(|(k, _)| f::same(k, path)).map(|(_, i)| i))
+    }
+    pub fn set_icon(&mut self, path: &str, file: Option<String>) {
+        match file {
+            Some(i) => drop(self.kept.icons.insert(small(path), i)),
+            None => drop(self.kept.icons.remove(&small(path))),
+        }
+        self.dirty = true;
     }
     pub fn colour(&mut self, path: &str, c: Option<usize>) {
         match c {

@@ -43,5 +43,8 @@ pub fn load(key: &str) -> Option<Pixels> {
     if key.contains(":\\") && ["png", "jpg", "jpeg", "ico", "webp", "bmp"].contains(&ext.as_str()) {
         return image::load(key, 96).ok();
     }
+    if let Some(p) = key.contains(":\\").then(|| crate::explorer::icon_of(key)).flatten().and_then(|i| image::load(&i, 96).ok()) {
+        return Some(p);
+    }
     apps::icon(key, SIZE.load(Relaxed)).or_else(|| apps::sender_icon(key))
 }

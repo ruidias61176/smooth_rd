@@ -781,6 +781,11 @@ impl App {
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Desk(t) => self.desk_touched(t),
+            // The pictures of folders are different now.
+            Ev::Pin(files) if files.is_empty() => {
+                self.st.icons.borrow_mut().retain(|k, _| !k.contains(":\\"));
+                self.dirty |= topic::ICONS | topic::APPS;
+            }
             Ev::Pin(files) => self.pin_files(files, Island::Files),
             Ev::Drag(h, at) => self.dragged(h, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),

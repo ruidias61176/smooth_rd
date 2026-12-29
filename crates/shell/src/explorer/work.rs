@@ -40,6 +40,8 @@ pub enum Msg {
     Done(u64, Op, Result<Option<Done>, String>),
     Peek(String, Peek),
     Pic(String, Option<Pixels>),
+    /// A picture was chosen for this folder.
+    Icon(String, String),
     /// It could not be read this time; what was there before stays.
     NoPic(String),
     Go(String),
@@ -187,7 +189,7 @@ pub fn pictures(post: Post<Msg>) -> Sender<String> {
                         continue;
                     }
                 },
-                Some(("bar", p)) => folder::pin_icon(p, 64),
+                Some(("bar", p)) => folder::pin_icon(p, 128),
                 Some((_, p)) => apps::icon(p, 48),
                 None => None,
             };
@@ -195,6 +197,24 @@ pub fn pictures(post: Post<Msg>) -> Sender<String> {
         }
     });
     tx
+}
+
+/// Let the user choose a picture for a folder. A copy is kept, so that the original can go wherever it likes.
+pub fn choose_icon(post: Post<Msg>, path: String) {
+    thread("icon", move || {
+        if let Some(file) = crate::pick::file() {
+            post(Msg::Icon(path, copy_icon(&data_dir().join("folder-icons"), &file).unwrap_or(file)));
+        }
+    });
+}
+/// Called by what is in it: another picture under the same name is another file.
+pub fn copy_icon(dir: &Path, file: &str) -> Option<String> {
+    let b = std::fs::read(file).ok()?;
+    let sum = b.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+    std::fs::create_dir_all(dir).ok()?;
+    let to = dir.join(format!("{sum:016x}{}", f::split(f::name(file)).1.to_lowercase()));
+    std::fs::write(&to, b).ok()?;
+    Some(to.to_string_lossy().into_owned())
 }
 
 pub fn open(post: Post<Msg>, path: String) {

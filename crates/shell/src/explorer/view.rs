@@ -119,6 +119,9 @@ impl V<'_, '_> {
     }
     /// The picture somebody gave to this folder, once it is there.
     fn own(&self, path: &str, marked: bool) -> Option<std::rc::Rc<smooth_compose::Bitmap>> {
+        if let Some(i) = self.m.chosen_icon(path) {
+            return self.picture(format!("bar:{i}"));
+        }
         marked.then(|| self.picture(own_key(path))).flatten()
     }
     /// One of the small pictures, or `None` while it is not there yet and when there is none.

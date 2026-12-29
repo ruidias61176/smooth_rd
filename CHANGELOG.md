@@ -9,6 +9,8 @@ those who use Smooth: what they will notice, in plain words.
 
 - **Mudar o nome** do que está nas ilhas, com o botão direito, também dentro dos grupos e das pastas com links escolhidos. O ficheiro ou a
   aplicação ficam com o nome que tinham. Se deixares o nome vazio, volta ao original.
+- **Ícones das pastas guardados no Smooth**: no Explorador do Smooth, botão direito numa pasta → "Mudar ícone…". Fica no explorador e na
+  barra, e a Dropbox já não o apaga, como faz com os que são postos pelo Windows nas pastas partilhadas.
 - **Reorganizar os ícones dentro dos grupos**: abre o grupo e arrasta-os. Os primeiros quatro são os que se veem no botão.
 
 ## 0.6.1

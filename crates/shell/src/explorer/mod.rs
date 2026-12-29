@@ -201,9 +201,13 @@ impl App {
                 while let Ok(x) = self.rx.try_recv() {
                     let look = matches!(&x, work::Msg::Look(p, _, c) if **p != self.m.pal || **c != self.m.cfg);
                     let note = self.m.note.is_some();
+                    let icon = matches!(x, work::Msg::Icon(..));
                     self.m.hear(x);
                     if look {
                         self.s.dress(&self.m);
+                    }
+                    if icon {
+                        self.icons_changed();
                     }
                     if self.m.note.is_some() && !note {
                         self.remind();
@@ -288,6 +292,11 @@ impl App {
                 }
             }
         }
+    }
+    /// The bar shows the same folders with the same pictures, and reads them from what is saved.
+    fn icons_changed(&mut self) {
+        self.save();
+        crate::win::pin(&[]);
     }
     fn save(&mut self) {
         let h = hwnd(self.s.h);
@@ -433,19 +442,27 @@ const NEW_TAB: u32 = 1;
 const STAR: u32 = 2;
 const PIN: u32 = 3;
 const NEW_FOLDER: u32 = 4;
+const ICON: u32 = 5;
+const NO_ICON: u32 = 6;
 const BY: u32 = 10;
 const HIDDEN: u32 = 14;
 const COLOUR: u32 = 100;
 
 /// Lines about a folder: the same in a list and at the side.
 fn folder_lines(p: &str) -> Vec<Line> {
-    let (star, colour) = with(|a| (a.m.is_favourite(p), a.m.kept.colours.get(&p.to_lowercase()).copied())).unwrap_or_default();
+    let low = p.to_lowercase();
+    let (star, colour, icon) = with(|a| (a.m.is_favourite(p), a.m.kept.colours.get(&low).copied(), a.m.kept.icons.contains_key(&low))).unwrap_or_default();
     let colours = COLOURS.iter().enumerate().map(|(i, c)| (COLOUR + i as u32, colour_name(c.1).to_string(), colour == Some(i)));
-    vec![
+    let mut v = vec![
         Line::Item(NEW_TAB, tr("Open in a new tab").into(), false),
         Line::Item(STAR, if star { tr("Remove from favourites") } else { tr("Add to favourites") }.into(), false),
         Line::More(tr("Colour of the folder").into(), colours.chain([(COLOUR + COLOURS.len() as u32, tr("As the folder it is in").into(), colour.is_none())]).collect()),
-    ]
+        Line::Item(ICON, tr("Change icon…").into(), false),
+    ];
+    if icon {
+        v.push(Line::Item(NO_ICON, tr("Original icon").into(), false));
+    }
+    v
 }
 fn colour_name(n: &str) -> &'static str {
     match n {
@@ -464,6 +481,11 @@ fn folder_done(p: &str, n: u32) {
     with(|a| match n {
         NEW_TAB => a.m.add_tab(p),
         STAR => a.m.favourite(p),
+        ICON => work::choose_icon(a.m.post.clone(), p.into()),
+        NO_ICON => {
+            a.m.set_icon(p, None);
+            a.icons_changed();
+        }
         n if n >= COLOUR => a.m.colour(p, Some((n - COLOUR) as usize).filter(|i| *i < COLOURS.len())),
         _ => {}
     });
@@ -732,6 +754,10 @@ pub fn leave() {
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
+}
+/// The picture chosen in the file window for a folder.
+pub fn icon_of(path: &str) -> Option<String> {
+    store::load::<Kept>(&store_path()).icons.remove(&path.to_lowercase())
 }
 /// Give the folder to a window that is already open.
 fn hand_over(path: &str) -> bool {
