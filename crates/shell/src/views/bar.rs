@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, StartIcon};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Hello, Island, StartIcon};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::folders;
@@ -577,18 +577,14 @@ pub fn doing(p: Phase) -> &'static str {
     }
 }
 pub fn greeting(st: &State) -> String {
-    let hello = match minutes(st.now) / 60 {
-        5..=11 => tr("Good morning"),
-        12..=17 => tr("Good afternoon"),
-        18..=22 => tr("Good evening"),
-        _ => tr("Good night"),
-    };
+    let (hour, hello) = (minutes(st.now) as i64 / 60, &st.cfg.general.hello);
+    let part = Hello { by_hour: true, ..Default::default() }.at(hour);
     let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
-    if name.is_empty() {
-        hello.into()
-    } else {
-        format!("{hello}, {name}")
-    }
+    hello.say(hour, usual_hello(part), name)
+}
+/// The words for a part of the day: morning, afternoon, evening, night.
+pub fn usual_hello(part: usize) -> &'static str {
+    [tr("Good morning"), tr("Good afternoon"), tr("Good evening"), tr("Good night")][part.min(3)]
 }
 /// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {

@@ -139,6 +139,8 @@ pub enum Field {
     Group(u32),
     /// The name of something else there: of `renaming`.
     Rename,
+    /// The greeting, one of `Hello::words`.
+    Hello(u8),
 }
 
 #[derive(Clone, Debug, PartialEq)]

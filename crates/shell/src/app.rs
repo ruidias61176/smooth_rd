@@ -1740,6 +1740,9 @@ impl App {
             }
             What::Settings(_) => {
                 let c = &self.st.cfg;
+                for (n, w) in c.general.hello.words.iter().enumerate() {
+                    self.st.drafts.insert(Field::Hello(n as u8), TextBox::new(w));
+                }
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::DeskFont, &c.desk.font), (Field::Github, &c.feeds.github), (Field::Shots, &c.shots.prefix)] {
                     self.st.drafts.insert(f, TextBox::new(t));
                 }

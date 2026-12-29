@@ -833,7 +833,7 @@ impl App {
                 }
             }
             Field::Rename => self.close(true),
-            Field::Name | Field::Font | Field::DeskFont | Field::Github | Field::Shots | Field::Group(_) => self.set_field(None),
+            Field::Name | Field::Hello(_) | Field::Font | Field::DeskFont | Field::Github | Field::Shots | Field::Group(_) => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -842,6 +842,7 @@ impl App {
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
+            Field::Hello(n) => self.set(|c| c.general.hello.words[n as usize] = t),
             Field::Font => self.set(|c| c.look.font = t),
             Field::DeskFont => self.set(|c| c.desk.font = t),
             Field::Rename => {

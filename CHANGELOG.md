@@ -3,6 +3,12 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.3
+
+### Novo
+
+- Podes mudar a **saudação** ("Bom dia, Rui") em Definições → Geral: uma para cada parte do dia ou sempre a mesma, com ou sem o teu nome.
+
 ## 0.6.2
 
 ### Novo

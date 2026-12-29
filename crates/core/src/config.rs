@@ -192,6 +192,48 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    pub hello: Hello,
+}
+
+/// What the pill says when it has nothing else to say.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hello {
+    /// Another one in the morning, afternoon, evening and at night; otherwise always the same.
+    pub by_hour: bool,
+    /// Followed by the name.
+    pub name: bool,
+    /// Those four and the one for the whole day. Empty: the usual words.
+    pub words: [String; 5],
+}
+impl Default for Hello {
+    fn default() -> Self {
+        Self { by_hour: true, name: true, words: Default::default() }
+    }
+}
+impl Hello {
+    pub const LONGEST: usize = 40;
+    /// Which of `words` counts at this hour.
+    pub fn at(&self, hour: i64) -> usize {
+        match hour {
+            _ if !self.by_hour => 4,
+            5..=11 => 0,
+            12..=17 => 1,
+            18..=22 => 2,
+            _ => 3,
+        }
+    }
+    /// `usual`: what it says without words of one's own.
+    pub fn say(&self, hour: i64, usual: &str, name: &str) -> String {
+        let own = self.words[self.at(hour)].trim();
+        let text = if own.is_empty() { usual } else { own };
+        if !self.name || name.is_empty() {
+            return text.into();
+        }
+        // `Olá! Rui`, but `Olá, Rui`.
+        let gap = if text.ends_with(|c: char| c.is_alphanumeric()) { ", " } else { " " };
+        format!("{text}{gap}{name}")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -439,6 +481,7 @@ impl Default for General {
             week_starts_monday: true,
             welcomed: false,
             updates: true,
+            hello: Hello::default(),
         }
     }
 }
@@ -607,6 +650,9 @@ impl Config {
         crate::groups::repair(&mut self.bar.groups, self.bar.pins.as_deref());
         let (pins, mut once) = (self.bar.pins.as_deref().unwrap_or_default(), std::collections::HashSet::new());
         self.bar.files.retain(|f| pins.contains(f) && once.insert(f.clone()));
+        for w in &mut self.general.hello.words {
+            *w = w.trim().chars().take(Hello::LONGEST).collect();
+        }
         self.bar.names.retain(|_, n| !n.trim().is_empty());
         self.bar.links.retain(|k, v| {
             let mut once = std::collections::HashSet::new();
@@ -659,6 +705,21 @@ mod tests {
         assert!(!saved.bar.magnify);
     }
 
+    #[test]
+    fn a_greeting_of_ones_own() {
+        let mut h = Hello::default();
+        assert_eq!((h.say(9, "Bom dia", "Rui"), h.say(9, "Bom dia", "")), ("Bom dia, Rui".into(), "Bom dia".into()));
+        assert_eq!([4, 5, 11, 12, 17, 18, 22, 23].map(|x| h.at(x)), [3, 0, 0, 1, 1, 2, 2, 3]);
+        h.words[0] = "Bora!".into();
+        assert_eq!((h.say(9, "Bom dia", "Rui"), h.say(15, "Boa tarde", "Rui")), ("Bora! Rui".into(), "Boa tarde, Rui".into()));
+        (h.by_hour, h.name, h.words[4]) = (false, false, "Sempre em frente".into());
+        assert_eq!((h.say(9, "Bom dia", "Rui"), h.say(3, "Boa noite", "Rui")), ("Sempre em frente".into(), "Sempre em frente".into()));
+        let mut c = Config::default();
+        h.words[1] = "a".repeat(90);
+        c.general.hello = h;
+        let c = Config::parse(&toml::to_string_pretty(&c).unwrap());
+        assert_eq!((c.general.hello.words[1].len(), c.general.hello.words[4].as_str(), c.general.hello.name), (40, "Sempre em frente", false));
+    }
     #[test]
     fn a_folder_shows_only_what_was_chosen() {
         let mut c = Config::default();

@@ -199,6 +199,17 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
+            l.section(tr("Greeting"));
+            let h = &cfg.general.hello;
+            l.toggle(tr("Changes with the time of day"), tr("What the pill says when nothing is going on"), h.by_hour, |c| c.general.hello.by_hour ^= true);
+            if h.by_hour {
+                for (n, part) in [tr("In the morning"), tr("In the afternoon"), tr("In the evening"), tr("At night")].into_iter().enumerate() {
+                    l.field(part, "", Field::Hello(n as u8), super::bar::usual_hello(n));
+                }
+            } else {
+                l.field(tr("Message"), tr("Empty: the usual one for the time of day"), Field::Hello(4), super::bar::usual_hello(0));
+            }
+            l.toggle(tr("With your name"), "", h.name, |c| c.general.hello.name ^= true);
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
