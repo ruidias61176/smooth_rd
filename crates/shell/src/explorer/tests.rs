@@ -118,6 +118,24 @@ fn two_folders_and_where_things_go() {
     assert!(b.m.busy.is_none());
 }
 
+/// Windows tells a new window that it is in front before there is anything to show.
+#[test]
+fn nothing_to_show_yet() {
+    let sh = std::rc::Rc::new(smooth_compose::Gfx::fonts().unwrap());
+    let mut m = Model::new(Palette::new(true, rgb(0x7fd6a6), 0.8), true, Config::default(), Kept::default(), sh, Arc::new(|_| {}), false);
+    m.refresh();
+    m.move_to(Some((5.0, 5.0)));
+    m.wheel(1.0, 5.0, 5.0);
+    m.settle();
+    m.hear(Msg::Lost("x".into()));
+    m.hear(Msg::Found("x".into(), vec![], true));
+    m.hear(Msg::Read("x".into(), Ok(vec![])));
+    assert!(m.keep().tabs.is_empty() && m.target(5.0, 5.0).is_none());
+    m.hear(Msg::Tab(std::env::temp_dir().to_string_lossy().into_owned(), None));
+    m.settle();
+    assert_eq!(m.tabs.len(), 1);
+}
+
 #[test]
 fn what_is_kept() {
     let mut b = Bench::new("kept");

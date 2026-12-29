@@ -139,6 +139,11 @@ fn item(path: &str) -> Result<IShellItem> {
     unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None) }
 }
 
+/// The way Windows writes it: without the short names some programs still use, as `RUNNER~1`.
+fn written(path: &str) -> String {
+    unsafe { item(path).and_then(|i| i.GetDisplayName(SIGDN_FILESYSPATH)) }.map(take).ok().filter(|p| !p.is_empty()).unwrap_or_else(|| path.to_string())
+}
+
 /// Runs on a thread of its own, with an apartment for windows: Windows may ask something. `Ok(None)`: done or given up, and
 /// there is nothing to put back.
 pub fn perform(op: &Op, owner: isize, progress: Post<f32>, stop: Arc<AtomicBool>) -> Result<Option<Done>> {
@@ -155,14 +160,14 @@ pub fn perform(op: &Op, owner: isize, progress: Post<f32>, stop: Arc<AtomicBool>
         match op {
             Op::Copy(v, to) | Op::Move(v, to) => {
                 let dir = item(to)?;
-                into.clone_from(to);
+                into = written(to);
                 if matches!(op, Op::Copy(..)) && v.iter().all(|p| parent(p).is_some_and(|p| same(p, to))) {
                     flags |= FOF_RENAMEONCOLLISION;
                 }
                 for p in v {
                     let there = join(to, name(p));
                     if std::fs::symlink_metadata(&there).is_ok() {
-                        before.insert(there.to_lowercase());
+                        before.insert(join(&into, name(p)).to_lowercase());
                     }
                     if matches!(op, Op::Copy(..)) {
                         f.CopyItem(&item(p)?, &dir, None, None)?;
@@ -182,7 +187,7 @@ pub fn perform(op: &Op, owner: isize, progress: Post<f32>, stop: Arc<AtomicBool>
                 }
             }
             Op::Rename(p, new) => {
-                into = parent(p).unwrap_or_default().into();
+                into = written(parent(p).unwrap_or_default());
                 f.RenameItem(&item(p)?, &HSTRING::from(new), None)?;
             }
             Op::NewFolder(dir, new) => {

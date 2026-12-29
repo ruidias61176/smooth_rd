@@ -341,7 +341,7 @@ impl Model {
         self.names.get(&small(path)).cloned().unwrap_or_else(|| f::name(path).to_string())
     }
     fn visible(&self) -> Vec<String> {
-        let t = self.t();
+        let Some(t) = self.tabs.get(self.tab) else { return vec![] };
         match t.mode {
             Mode::Columns => self.columns(),
             Mode::Two => t.places.iter().map(|p| p.at.clone()).collect(),
@@ -617,7 +617,8 @@ impl Model {
                 String::new()
             }
             (Op::Rename(..), Done::Moved(v)) => {
-                if let Some(d) = v.first().and_then(|p| f::parent(&p.1)).map(str::to_string) {
+                // The folder as it was asked for; Windows may write it another way.
+                if let Some(d) = dirs.first().cloned() {
                     self.follow_moved(v);
                     self.pick_soon(d, names(v.iter().map(|p| p.1.clone()).collect()), false);
                 }
@@ -699,7 +700,7 @@ impl Model {
                 }
             }
             Msg::Found(q, v, done) => {
-                if let Some(s) = self.tabs[self.tab].seek.as_mut().filter(|s| s.query == q) {
+                if let Some(s) = self.tabs.get_mut(self.tab).and_then(|t| t.seek.as_mut()).filter(|s| s.query == q) {
                     let have: HashSet<&str> = s.found.iter().map(|e| e.name.as_str()).collect();
                     let new: Vec<Entry> = v.into_iter().filter(|e| !have.contains(e.name.as_str())).collect();
                     s.found.extend(new);
