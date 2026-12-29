@@ -180,7 +180,6 @@ fn work_and_undo() {
 fn it_can_be_drawn() {
     let Ok(studio) = smooth_compose::Studio::new() else { return };
     let to = std::env::var("SMOOTH_DRAW").ok();
-    smooth_core::i18n::set(smooth_core::i18n::Tongue::Pt);
     for (name, dark) in [("", true), ("two", true), ("grid", true), ("rename", true), ("", false)] {
         let pal = Palette::new(dark, rgb(0x7fd6a6), 0.9);
         let (w, h) = (1320, 780);
@@ -193,5 +192,4 @@ fn it_can_be_drawn() {
             smooth_platform::image::save_png(&std::path::Path::new(d).join(format!("files-{name}-{dark}.png")), &smooth_platform::image::Pixels { w, h, bgra: px }).unwrap();
         }
     }
-    smooth_core::i18n::set(smooth_core::i18n::Tongue::En);
 }

@@ -28,10 +28,6 @@ pub enum Op {
     Undo(Done),
 }
 
-/// Windows says these are no failures, but nothing new has come of them.
-const IGNORED: HRESULT = HRESULT(0x0027_0005);
-const MERGED: HRESULT = HRESULT(0x0027_0008);
-
 #[derive(Default)]
 struct Log {
     /// From, to. From is empty for what is new.
@@ -60,7 +56,8 @@ impl Sink {
         }
     }
     fn arrived(&self, from: Ref<IShellItem>, hr: HRESULT, new: Ref<IShellItem>) {
-        if hr.is_err() || hr == IGNORED || hr == MERGED {
+        // Left out, or put together with what was there: nothing new has come of it.
+        if hr.is_err() || hr == COPYENGINE_S_USER_IGNORED || hr == COPYENGINE_S_MERGE {
             return;
         }
         let Some(to) = path_of(new) else { return };
@@ -102,7 +99,7 @@ impl IFileOperationProgressSink_Impl for Sink_Impl {
     }
     fn PostDeleteItem(&self, _: u32, from: Ref<IShellItem>, hr: HRESULT, new: Ref<IShellItem>) -> Result<()> {
         // Nothing new: it is gone for good.
-        if let (true, Some(from), Some(kept)) = (hr.is_ok() && hr != IGNORED, path_of(from), path_of(new)) {
+        if let (true, Some(from), Some(kept)) = (hr.is_ok() && hr != COPYENGINE_S_USER_IGNORED, path_of(from), path_of(new)) {
             if bin_note(&kept).is_some() {
                 self.log.borrow_mut().pairs.push((from, kept));
             }
