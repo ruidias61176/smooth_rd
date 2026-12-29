@@ -133,7 +133,7 @@ fn settle(b: &Backup, here: &[(String, String)], data: &Path) -> (Config, Kept) 
             let new = crate::shortcuts::put(data, &x.path, &bytes);
             let to = base.path(&x.target);
             if let Some(n) = new.as_ref().filter(|_| to != x.target && Path::new(&to).exists()) {
-                let _ = apps::retarget(Path::new(n), &|p| base.path(p));
+                let _ = apps::retarget(Path::new(n), &to, &|p| base.path(p));
             }
             new
         } else if x.picture() {
@@ -185,13 +185,10 @@ mod tests {
         let (c, _) = settle(&b, &[("dropbox-personal".into(), s(new.join("Dropbox")))], &new.join("data"));
         let id = c.bar.pins.unwrap().remove(0);
         assert!(id.ends_with(r"\one.lnk") && Path::new(&id).starts_with(new.join("data")), "{id}");
-        let seen = std::cell::RefCell::new(vec![]);
-        let look = |p: &str| {
-            seen.borrow_mut().push(p.to_lowercase());
-            p.to_string()
-        };
-        apps::retarget(Path::new(&id), &look).unwrap();
-        assert_eq!(seen.borrow()[0], s(new.join("Dropbox").join("One")).to_lowercase());
+        // Wine does not tell.
+        if let Some(t) = apps::link_target(&id) {
+            assert!(t.to_lowercase().ends_with(r"\new\dropbox\one"), "{t}");
+        }
         let icon = &c.bar.icons[&id];
         assert_eq!(std::fs::read(icon).unwrap(), b"icon");
         assert!(!new.join("bad.exe").exists() && !base.join("bad.exe").exists());

@@ -430,8 +430,8 @@ pub fn link_target(lnk: &str) -> Option<String> {
     }
 }
 
-/// Make a shortcut lead to where `to` says its places are now.
-pub fn retarget(at: &Path, to: &dyn Fn(&str) -> String) -> Result<()> {
+/// Make a shortcut lead somewhere else. `to` says where the other places in it are now.
+pub fn retarget(at: &Path, target: &str, to: &dyn Fn(&str) -> String) -> Result<()> {
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         let f: IPersistFile = l.cast()?;
@@ -439,9 +439,8 @@ pub fn retarget(at: &Path, to: &dyn Fn(&str) -> String) -> Result<()> {
         f.Load(&name, STGM_READWRITE)?;
         let mut b = [0u16; 1024];
         let text = |b: &[u16]| String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]);
-        l.GetPath(&mut b, std::ptr::null_mut(), 0)?;
-        l.SetPath(&HSTRING::from(to(&text(&b))))?;
-        b.fill(0);
+        // What it says itself can be spelled in another way, with short names for one.
+        l.SetPath(&HSTRING::from(target))?;
         if l.GetWorkingDirectory(&mut b).is_ok() && b[0] != 0 {
             l.SetWorkingDirectory(&HSTRING::from(to(&text(&b))))?;
         }
