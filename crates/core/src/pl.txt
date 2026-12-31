@@ -707,3 +707,4 @@ Open the folder = Otwórz folder
 Nothing is being downloaded = Nic nie jest pobierane
 Waiting = Czeka
 {} to go = zostało {}
+Ready = Gotowe

@@ -727,3 +727,4 @@ Waiting = Em espera
 {} to go = faltam {}
 file = ficheiro
 files = ficheiros
+Ready = Pronto

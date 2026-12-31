@@ -118,6 +118,60 @@ impl Frame {
     }
 }
 
+/// A ring that fills from the top around to the right. After the widgets of "Windows All-in-One Utility" by
+/// rafatahmed210907 (GPL-3.0), which are based on Smooth.
+pub struct Arc {
+    pub visual: ShapeVisual,
+    ring: CompositionEllipseGeometry,
+}
+impl Arc {
+    pub fn new(gfx: &Gfx, r: Rect, line: f32, col: Color) -> Result<Arc> {
+        let c = &gfx.compositor;
+        let visual = c.CreateShapeVisual()?;
+        visual.SetSize(v2(r.w, r.h))?;
+        visual.SetCenterPoint(v3(r.w / 2.0, r.h / 2.0))?;
+        let ring = c.CreateEllipseGeometry()?;
+        ring.SetCenter(v2(r.w / 2.0, r.h / 2.0))?;
+        ring.SetRadius(v2((r.w - line) / 2.0, (r.h - line) / 2.0))?;
+        ring.SetTrimEnd(0.0)?;
+        let s = c.CreateSpriteShapeWithGeometry(&ring)?;
+        s.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(col))?)?;
+        s.SetStrokeThickness(line)?;
+        s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
+        s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
+        visual.Shapes()?.Append(&s)?;
+        let a = Arc { visual, ring };
+        a.place(r)?;
+        Ok(a)
+    }
+    pub fn place(&self, r: Rect) -> Result<()> {
+        self.visual.SetOffset(v3(r.x, r.y))
+    }
+    /// It fills up to this in `time`, from where it is; `None`: a piece of it goes round and round, for as long as this ring
+    /// is there. Without a time it is there at once and stands still.
+    pub fn fill(&self, share: Option<f32>, time: Option<Duration>) -> Result<()> {
+        let c = self.ring.Compositor()?;
+        let to = share.unwrap_or(0.25).clamp(0.0, 1.0);
+        let Some(time) = time.filter(|t| !t.is_zero()) else {
+            self.ring.StopAnimation(h!("TrimEnd"))?;
+            return self.ring.SetTrimEnd(to);
+        };
+        let even = c.CreateLinearEasingFunction()?;
+        if share.is_none() {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            a.InsertKeyFrameWithEasingFunction(0.0, 0.0, &even)?;
+            a.InsertKeyFrameWithEasingFunction(1.0, 360.0, &even)?;
+            a.SetDuration(span(Duration::from_millis(1600)))?;
+            a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+            self.visual.StartAnimation(h!("RotationAngleInDegrees"), &a)?;
+        }
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        a.InsertKeyFrameWithEasingFunction(1.0, to, &even)?;
+        a.SetDuration(span(time))?;
+        self.ring.StartAnimation(h!("TrimEnd"), &a)
+    }
+}
+
 /// Bars that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,

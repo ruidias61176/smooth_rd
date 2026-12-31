@@ -166,6 +166,8 @@ pub fn download_name(d: &smooth_platform::downloads::Download) -> &str {
         &d.name
     }
 }
+/// How long the name of a download can be on the bar.
+const NAME: usize = 22;
 /// The beginning and the ending of a long name.
 pub fn short(name: &str, most: usize) -> String {
     let n = name.chars().count();
@@ -356,36 +358,43 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     f.gap(10.0);
     match i {
         Island::Downloads => {
-            use smooth_core::downloads::share;
-            match &st.downloads[..] {
-                [] => {
-                    let new = news(st);
-                    f.icon(g::CHECK, 14.0, c.good);
-                    f.gap(8.0);
-                    match &new[..] {
-                        [one] => f.text(&short(smooth_core::folders::name(&one.path), 24), 13.0, 600, c.text),
-                        _ => f.text(&plural(new.len() as u64, "file", "files", ["plik", "pliki", "plików"]), 13.0, 600, c.text),
+            use smooth_core::downloads::{left, share};
+            let count = |n: usize| plural(n as u64, "file", "files", ["plik", "pliki", "plików"]);
+            let (new, all) = (news(st), &st.downloads);
+            let (sign, ring, col, name, facts, like) = if all.is_empty() {
+                let name = if let [one] = new[..] { short(smooth_core::folders::name(&one.path), NAME) } else { count(new.len()) };
+                let facts = format!("{} · {}", tr("Ready"), bytes(new.iter().map(|f| f.bytes).sum()));
+                (g::CHECK, Some(1.0), c.good, name, facts.clone(), facts)
+            } else {
+                // Those of an unknown size do not count towards how far it is.
+                let sum = all.iter().filter(|d| d.total.is_some()).fold((0, 0), |s, d| (s.0 + d.done, s.1 + d.total.unwrap_or(0)));
+                let v = share(sum.0, Some(sum.1));
+                let name = if let [one] = &all[..] { short(download_name(one), NAME) } else { count(all.len()) };
+                let to_go = |s: i64| tr("{} to go").replace("{}", &span(s));
+                match v {
+                    Some(v) => {
+                        let rest = left(sum.0, Some(sum.1), all.iter().filter(|d| d.total.is_some()).map(|d| d.speed).sum());
+                        let facts = rest.map_or(percent(v), |s| format!("{} · {}", percent(v), to_go(s)));
+                        (g::DOWNLOAD, Some(v), c.accent, name, facts, format!("100% · {}", to_go(58 * 60)))
                     }
+                    None => (g::DOWNLOAD, None, c.accent, name, bytes(all.iter().map(|d| d.done).sum()), "888,8 MB".into()),
                 }
-                all => {
-                    // Those of an unknown size do not count towards how far it is.
-                    let sum = all.iter().filter(|d| d.total.is_some()).fold((0, 0), |s, d| (s.0 + d.done, s.1 + d.total.unwrap_or(0)));
-                    let v = share(sum.0, Some(sum.1));
-                    f.add(24.0, |ui, r| {
-                        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v.unwrap_or(0.0), c.accent, c.track);
-                        ui.p.icon(g::DOWNLOAD, r, 10.0, c.dim);
-                    });
-                    f.gap(8.0);
-                    match v {
-                        Some(v) => f.sized(&percent(v), "100%", 13.0, 600, c.text),
-                        None => f.sized(&bytes(all.iter().map(|d| d.done).sum()), "888 MB", 13.0, 600, c.text),
-                    }
-                    if all.len() > 1 {
-                        f.gap(6.0);
-                        f.text(&plural(all.len() as u64, "file", "files", ["plik", "pliki", "plików"]), 12.5, 400, c.dim);
-                    }
-                }
-            }
+            };
+            f.x = 7.0;
+            f.add(26.0, |ui, r| {
+                let q = r.center(26.0, 26.0);
+                ui.p.ring(q.cx(), q.cy(), (q.w - RING) / 2.0, RING, 1.0, c.track, c.track);
+                ui.p.icon(sign, q, 11.0, if sign == g::CHECK { c.good } else { c.text });
+                ui.out.sprites.push(Sprite { key: "ring:downloads".into(), r: q, draw: Drawn::Ring(ring, col), magnify: false, file: false });
+            });
+            f.gap(9.0);
+            let wide = |s: &str, size, weight| f.sh.measure(s, size, weight, None).0;
+            let w = wide(&name, 12.5, 600).max(wide(&facts, 11.0, 400)).max(wide(&like, 11.0, 400)).ceil() + 1.0;
+            f.add(w, |ui, r| {
+                ui.text(&name, rect(r.x, r.cy() - 16.0, r.w, 17.0), 12.5, 600, c.text);
+                ui.text(&facts, rect(r.x, r.cy() + 0.0, r.w, 15.0), 11.0, 400, c.dim);
+            });
+            f.gap(4.0);
         }
         Island::Memory => {
             let s = &st.stats;

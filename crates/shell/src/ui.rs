@@ -139,6 +139,8 @@ pub struct Sprite {
     /// It is on the island of files, which has a lens of its own.
     pub file: bool,
 }
+/// How thick a ring is.
+pub const RING: f32 = 2.6;
 #[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
@@ -149,6 +151,8 @@ pub enum Drawn {
     /// The file window of Smooth.
     Files,
     Dot(Color),
+    /// How far something is, or that nobody knows. The part that is there moves by itself.
+    Ring(Option<f32>, Color),
     /// The picture of Start, in the colour of the user.
     Mark(StartIcon),
     /// The first few apps of a group.
@@ -160,6 +164,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Ring(a, x), Drawn::Ring(b, y)) => a == b && x == y,
             (Drawn::Mark(a), Drawn::Mark(b)) => a == b,
             (Drawn::Missing, Drawn::Missing) | (Drawn::Files, Drawn::Files) => true,
             (Drawn::Group(a), Drawn::Group(b)) => a == b,
@@ -413,6 +418,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
             p.icon(g::WARNING, r, r.h * 0.56, c.warn);
         }
         Drawn::Files => crate::explorer::view::folder(p, r.center(r.w * 0.94, r.h * 0.8), c.accent),
+        Drawn::Ring(v, col) => p.ring(r.cx(), r.cy(), (r.w - RING) / 2.0, RING, v.unwrap_or(0.25), *col, col.alpha(0.0)),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Group(v) => {
             // Nearly solid: when it grows out of the bar there is no glass behind it, and the small icons would float.
@@ -482,6 +488,22 @@ pub fn bytes(n: u64) -> String {
 mod tests {
     use super::*;
     /// `SMOOTH_DRAW=folder` keeps the picture.
+    /// Only a real Windows can move things by itself.
+    #[test]
+    fn a_ring_fills() {
+        use std::time::Duration;
+        use windows::Win32::System::WinRT::*;
+        let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
+        let Ok(_queue) = (unsafe { CreateDispatcherQueueController(queue) }) else { return eprintln!("no queue here") };
+        let Ok(gfx) = smooth_compose::Gfx::new() else { return eprintln!("no compositor here") };
+        let arc = smooth_compose::parts::Arc::new(&gfx, rect(7.0, 7.0, 26.0, 26.0), RING, smooth_core::color::rgb(0x7aa2f7)).unwrap();
+        for share in [Some(0.0), Some(0.4), None, Some(1.0)] {
+            for time in [Some(Duration::from_millis(600)), None] {
+                arc.fill(share, time).unwrap();
+            }
+        }
+        arc.place(rect(9.0, 7.0, 26.0, 26.0)).unwrap();
+    }
     #[test]
     fn start_buttons() {
         let all = [StartIcon::Spiral, StartIcon::Squares, StartIcon::Dots];

@@ -1,10 +1,10 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
-use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
+use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui, RING};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Arc, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -210,6 +210,7 @@ struct Live {
     sprite: Sprite,
     pic: Option<(ContainerVisual, Layer)>,
     dot: Option<Frame>,
+    arc: Option<Arc>,
 }
 
 /// What can happen to a picture.
@@ -444,7 +445,7 @@ impl Page {
             let r = px(s.r, k);
             let was = old.remove(&s.key);
             let fresh = was.is_none();
-            let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None });
+            let mut live = was.unwrap_or(Live { sprite: s.clone(), pic: None, dot: None, arc: None });
             let q = r.h / 2.0;
             match &s.draw {
                 Drawn::Dot(col) => {
@@ -458,6 +459,26 @@ impl Page {
                         d.color(cx.gfx, *col)?;
                     }
                     d.go(r, q, cx.motion.follow(), cx.motion.content_in())?;
+                }
+                Drawn::Ring(share, col) => {
+                    let same = matches!(&live.sprite.draw, Drawn::Ring(was, c) if c == col && was.is_some() == share.is_some()) && live.sprite.r.w == s.r.w;
+                    let old = live.arc.take_if(|_| !same);
+                    if let Some(old) = &old {
+                        kids.Remove(&old.visual)?;
+                    }
+                    let new = live.arc.is_none();
+                    if new {
+                        let arc = Arc::new(cx.gfx, r, RING * k, *col)?;
+                        kids.InsertAtTop(&arc.visual)?;
+                        live.arc = Some(arc);
+                    }
+                    let arc = live.arc.as_ref().unwrap();
+                    arc.place(r)?;
+                    if new || live.sprite.draw != s.draw {
+                        // The next number comes in a second; until then it is on its way there.
+                        let time = Duration::from_millis(if new { 600 } else { 1000 });
+                        arc.fill(*share, (!cx.motion.reduced).then_some(time))?;
+                    }
                 }
                 _ => {
                     let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w;
@@ -505,6 +526,7 @@ impl Page {
         let out = cx.motion.popover();
         for (_, l) in old {
             let v: Visual = match (&l.pic, &l.dot) {
+                _ if l.arc.is_some() => l.arc.as_ref().unwrap().visual.cast()?,
                 (Some((holder, l)), _) => {
                     zoom(&l.visual, None, 0.4, out)?;
                     holder.cast()?
