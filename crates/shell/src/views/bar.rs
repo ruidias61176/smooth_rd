@@ -105,6 +105,9 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Downloads => {
+            st.downloads.iter().map(|d| format!("{} {}", download_name(d), smooth_core::downloads::share(d.done, d.total).map_or(bytes(d.done), percent))).collect::<Vec<_>>().join(", ")
+        }
         _ => String::new(),
     }
 }
@@ -136,6 +139,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
+        Island::Downloads => match (&st.downloads[..], &news(st)[..]) {
+            ([], [f]) => Some((tr("Open {}").replace("{}", smooth_core::folders::name(&f.path)), Act::Fetched(f.path.clone()))),
+            _ => w("Downloads"),
+        },
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
         Island::Disk => w("Disks"),
@@ -146,6 +153,27 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Wallpaper => w("Wallpaper"),
         Island::Status | Island::Apps | Island::Files | Island::Tray => None,
     }
+}
+
+/// The files the bar still tells of.
+pub fn news(st: &State) -> Vec<&Fetched> {
+    st.fetched.iter().filter(|f| f.until.is_some()).collect()
+}
+pub fn download_name(d: &smooth_platform::downloads::Download) -> &str {
+    if d.name.is_empty() {
+        tr("New file")
+    } else {
+        &d.name
+    }
+}
+/// The beginning and the ending of a long name.
+pub fn short(name: &str, most: usize) -> String {
+    let n = name.chars().count();
+    if n <= most {
+        return name.into();
+    }
+    let (head, tail) = (most - 8, 7);
+    name.chars().take(head).chain(['…']).chain(name.chars().skip(n - tail)).collect()
 }
 
 /// The AI accounts on the bar, each with the limit that stands for it.
@@ -271,6 +299,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps | Island::Files => return apps(f, st, ctx, i),
         Island::Tray => return tray(f, st, ctx),
+        Island::Downloads if st.downloads.is_empty() && news(st).is_empty() => return,
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -326,6 +355,38 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     }
     f.gap(10.0);
     match i {
+        Island::Downloads => {
+            use smooth_core::downloads::share;
+            match &st.downloads[..] {
+                [] => {
+                    let new = news(st);
+                    f.icon(g::CHECK, 14.0, c.good);
+                    f.gap(8.0);
+                    match &new[..] {
+                        [one] => f.text(&short(smooth_core::folders::name(&one.path), 24), 13.0, 600, c.text),
+                        _ => f.text(&plural(new.len() as u64, "file", "files", ["plik", "pliki", "plików"]), 13.0, 600, c.text),
+                    }
+                }
+                all => {
+                    // Those of an unknown size do not count towards how far it is.
+                    let sum = all.iter().filter(|d| d.total.is_some()).fold((0, 0), |s, d| (s.0 + d.done, s.1 + d.total.unwrap_or(0)));
+                    let v = share(sum.0, Some(sum.1));
+                    f.add(24.0, |ui, r| {
+                        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v.unwrap_or(0.0), c.accent, c.track);
+                        ui.p.icon(g::DOWNLOAD, r, 10.0, c.dim);
+                    });
+                    f.gap(8.0);
+                    match v {
+                        Some(v) => f.sized(&percent(v), "100%", 13.0, 600, c.text),
+                        None => f.sized(&bytes(all.iter().map(|d| d.done).sum()), "888 MB", 13.0, 600, c.text),
+                    }
+                    if all.len() > 1 {
+                        f.gap(6.0);
+                        f.text(&plural(all.len() as u64, "file", "files", ["plik", "pliki", "plików"]), 12.5, 400, c.dim);
+                    }
+                }
+            }
+        }
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };

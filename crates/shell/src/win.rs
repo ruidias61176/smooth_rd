@@ -50,7 +50,8 @@ pub enum Ev {
     /// Another instance was started with this request.
     Call(Call),
     /// Files or text dragged over a window; `None` when it leaves.
-    Drag(isize, Option<(i32, i32)>),
+    /// The last part: whether it is files an app could open.
+    Drag(isize, Option<(i32, i32)>, bool),
     Drop(isize, Vec<String>, Option<String>),
     /// The file window wants these on the bar.
     Pin(Vec<String>),

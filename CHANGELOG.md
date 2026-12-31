@@ -3,6 +3,20 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.4
+
+### Novo
+
+- **Transferências** na barra: uma ilha que só aparece enquanto o browser transfere um ficheiro para a pasta Transferências, com o progresso. No fim mostra o nome durante dois minutos: um clique abre o ficheiro, ou mostra-o na pasta se for um programa. Desliga-se em Definições → Barra.
+- **Copiar o texto de uma captura**: um botão novo na captura e nas imagens copiadas. O texto é lido pelo Windows, no teu PC.
+- **Abrir com uma aplicação da barra**: larga um ficheiro em cima do ícone dela. Entre os ícones continua a ser afixado.
+- **Procurar nas Definições**: um campo no topo mostra as opções de todas as páginas.
+
+### Créditos
+
+- Ler texto de imagens, abrir ficheiros com uma aplicação, procurar nas definições e saber quando uma transferência acaba: adaptado do Smooth 0.7.
+- Saber o tamanho de uma transferência: do "Windows All-in-One Utility" de rafatahmed210907 (GPL-3.0).
+
 ## 0.6.3
 
 ### Novo

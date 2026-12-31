@@ -13,6 +13,9 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+/// A download on its way, and one that is here.
+const LOADING: f32 = 62.0;
+const LOADED: f32 = 46.0;
 /// The name of a group and the space below it.
 const NAME: f32 = 46.0;
 /// One window among those of an app.
@@ -43,6 +46,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
+            Island::Downloads => {
+                let rows = st.downloads.len() as f32 * LOADING + st.fetched.len() as f32 * LOADED;
+                (380.0, (PAD * 2.0 + 30.0 + rows.max(60.0) + 46.0).min(max))
+            }
             Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
@@ -138,6 +145,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         _ => return,
     };
     match i {
+        Island::Downloads => downloads(ui, a),
         Island::Memory => {
             let s = &st.stats;
             let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
@@ -328,6 +336,50 @@ fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
         r.cut_left(10.0);
         ui.right(&if memory { bytes(p.memory) } else { share(p.cpu) }, r.cut_right(74.0), 12.5, 600, c.text);
         ui.text(&st.app_name(&p.exe), r, 13.0, 400, c.text);
+    }
+}
+
+fn downloads(ui: &mut Ui, mut a: Rect) {
+    use smooth_core::downloads::{left, share};
+    let (st, c) = (ui.st, ui.c);
+    title(ui, &mut a, tr("Downloads"), "");
+    if let Some(dir) = smooth_platform::apps::known_dir(&windows::Win32::UI::Shell::FOLDERID_Downloads) {
+        ui.button(a.cut_bottom(34.0), Some(g::FOLDER), tr("Open the folder"), Kind::Normal, Act::Url(dir.to_string_lossy().into_owned()));
+    }
+    a.cut_bottom(12.0);
+    if st.downloads.is_empty() && st.fetched.is_empty() {
+        return ui.center(tr("Nothing is being downloaded"), a, 13.0, 400, c.dim);
+    }
+    for d in &st.downloads {
+        if a.h < LOADING {
+            return;
+        }
+        let r = a.cut_top(LOADING);
+        let v = share(d.done, d.total);
+        ui.right(&v.map_or(String::new(), percent), rect(r.right() - 50.0, r.y + 4.0, 50.0, 20.0), 12.5, 600, c.text);
+        ui.text(download_name(d), rect(r.x, r.y + 4.0, r.w - 58.0, 20.0), 13.0, 600, c.text);
+        let line = rect(r.x, r.y + 29.0, r.w, 5.0);
+        ui.p.fill(line, 2.5, c.track);
+        if let Some(v) = v {
+            ui.p.fill(rect(line.x, line.y, (line.w * v).max(5.0), line.h), 2.5, c.accent);
+        }
+        let mut facts = vec![d.total.map_or(bytes(d.done), |t| format!("{} / {}", bytes(d.done), bytes(t)))];
+        facts.push(if d.speed > 0.0 { speed(d.speed) } else { tr("Waiting").into() });
+        facts.extend(left(d.done, d.total, d.speed).map(|s| tr("{} to go").replace("{}", &span(s))));
+        ui.text(&facts.join(" · "), rect(r.x, r.y + 38.0, r.w, 18.0), 12.0, 400, c.dim);
+    }
+    for f in &st.fetched {
+        if a.h < LOADED {
+            return;
+        }
+        let mut r = a.cut_top(LOADED);
+        ui.icon_button(r.cut_right(36.0).center(32.0, 32.0), g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())).tip = Some(tr("Show in folder").into());
+        let name = smooth_core::folders::name(&f.path);
+        ui.spot(r.inset(-6.0, 2.0), name, 12.0, Act::Fetched(f.path.clone()));
+        ui.picture(&IconRef::File(f.path.clone()), r.cut_left(28.0).center(26.0, 26.0));
+        r.cut_left(10.0);
+        ui.text(name, rect(r.x, r.y + 5.0, r.w - 6.0, 19.0), 13.0, 400, c.text);
+        ui.text(&bytes(f.bytes), rect(r.x, r.y + 24.0, r.w, 16.0), 11.5, 400, c.dim);
     }
 }
 

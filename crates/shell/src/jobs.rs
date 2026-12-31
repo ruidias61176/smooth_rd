@@ -41,6 +41,11 @@ pub enum Msg {
     Shot(Result<Saved, String>),
     ShotFolder(String),
     Backup(crate::backup::Event),
+    Download(os::downloads::Event),
+    /// The words in a picture, or what went wrong.
+    Words(Result<String, String>),
+    /// An app that did not take the files dropped on it.
+    NotOpened(String),
     Captured(os::capture::Event),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -182,6 +187,14 @@ pub struct Saved {
     pub path: String,
     pub picture: Picture,
     pub small: Pixels,
+}
+/// Read the words in a picture.
+pub fn words(link: &Link, path: String) {
+    let link = link.clone();
+    thread("words", move || {
+        let r = if os::ocr::ready() { os::ocr::read(&path).map_err(|e| e.message()) } else { Err(tr("Windows has no language for it. Add one under Language in its settings").into()) };
+        link.send(Msg::Words(r.map(|l| l.join("\r\n").trim().to_string())));
+    });
 }
 /// Save a screenshot under the next free number and copy it.
 pub fn save_shot(link: &Link, cfg: &smooth_core::config::Shots, p: Pixels) {

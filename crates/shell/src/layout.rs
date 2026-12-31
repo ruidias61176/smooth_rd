@@ -22,7 +22,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     ctx.files = st.buttons_on(Island::Files, ctx.monitor).len().min(bar::MOST_FILES);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Downloads) || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -163,6 +163,24 @@ mod tests {
         assert!(width > 42.0 && width <= ctx.w * 0.2);
     }
 
+    #[test]
+    fn downloads_are_there_while_there_is_something_to_tell() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.repair();
+        let there = |st: &State, ctx: &mut Ctx| islands(st, &sh, ctx, None).iter().find(|i| i.0 == Island::Downloads).map(|i| i.1.w);
+        assert_eq!(there(&st, &mut ctx), None);
+        let d = smooth_platform::downloads::Download { file: "a.pdf.crdownload".into(), name: "a.pdf".into(), done: 30, total: Some(100), speed: 0.0 };
+        st.downloads = vec![d.clone()];
+        let w = there(&st, &mut ctx).unwrap();
+        st.downloads[0].done = 100;
+        assert_eq!(there(&st, &mut ctx), Some(w), "it does not move while the number changes");
+        st.downloads.clear();
+        st.fetched = vec![crate::state::Fetched { path: r"C:\x\a.pdf".into(), bytes: 100, until: Some(std::time::Instant::now()) }];
+        assert!(there(&st, &mut ctx).is_some());
+        st.fetched[0].until = None;
+        assert_eq!(there(&st, &mut ctx), None);
+    }
     #[test]
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();

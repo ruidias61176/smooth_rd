@@ -420,6 +420,13 @@ impl App {
             Act::Export => crate::backup::export(&self.link, self.mine()),
             Act::Import => crate::backup::import(&self.link, self.mine()),
             Act::UndoImport => crate::backup::undo(&self.link, self.mine()),
+            Act::Fetched(p) => {
+                self.st.fetched.iter_mut().filter(|f| f.path == p).for_each(|f| f.until = None);
+                self.dirty |= topic::DOWNLOADS;
+                let show = smooth_core::downloads::starts_something(&p);
+                self.act(if show { Act::Reveal(p) } else { Act::Url(p) }, at);
+            }
+            Act::ReadText(p) => jobs::words(&self.link, p),
             Act::ShotFolder => {
                 if self.st.cfg.shots.folder.is_empty() {
                     jobs::choose_folder(&self.link);
@@ -632,6 +639,25 @@ impl App {
         });
     }
     /// Is this pin a file or a folder, or a shortcut to one?
+    /// Whether files dropped on this button are for it to open.
+    pub fn opens_files(&self, id: &str) -> bool {
+        let bar = &self.st.cfg.bar;
+        smooth_core::tasks::takes_files(id) && !bar.files.iter().any(|f| f == id) && smooth_core::groups::find(&bar.groups, id).is_none() && !Self::leads_to_file(id)
+    }
+    /// Open files with an app of the bar.
+    pub fn open_files(&mut self, id: String, files: Vec<String>) {
+        self.expect();
+        self.close(false);
+        self.starts(&id);
+        // For an app Windows has no entry for: the program its windows belong to.
+        let exe = self.st.tasks.iter().find(|t| t.id == id).and_then(|t| self.st.wins.iter().find(|w| t.windows.contains(&w.hwnd))).map(|w| w.exe.clone()).unwrap_or_default();
+        let (link, name) = (self.link.clone(), self.st.app_name(&id));
+        util::thread("open", move || {
+            if !apps::open_files(&id, &exe, &files) {
+                link.send(jobs::Msg::NotOpened(name));
+            }
+        });
+    }
     fn leads_to_file(id: &str) -> bool {
         use smooth_core::tasks::{document, program};
         document(id) || id == smooth_core::folders::BIN_ID || id.contains(":\\") && id.to_lowercase().ends_with(".lnk") && apps::link_target(id).is_some_and(|t| !program(&t))
@@ -653,6 +679,18 @@ impl App {
     }
     fn mine(&self) -> crate::backup::Mine {
         crate::backup::Mine { cfg: self.st.cfg.clone(), todos: self.st.todos.clone(), own: self.st.own.clone() }
+    }
+    /// The words of a picture, for pasting them somewhere.
+    pub fn read_text(&mut self, r: Result<String, String>) {
+        match r {
+            Ok(t) if t.is_empty() => self.say(tr("No text in this picture"), ""),
+            Ok(t) => {
+                self.copy(&t);
+                self.keep(StashKind::Text(t.clone()));
+                self.say(tr("Text copied"), &t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect::<String>());
+            }
+            Err(e) => self.say(tr("The text could not be read"), &e),
+        }
     }
     pub fn backed_up(&mut self, e: crate::backup::Event) {
         use crate::backup::Event;
@@ -870,6 +908,7 @@ impl App {
                 }
             }
             Field::Rename => self.close(true),
+            Field::Find => {}
             Field::Name | Field::Hello(_) | Field::Font | Field::DeskFont | Field::Github | Field::Shots | Field::Group(_) => self.set_field(None),
         }
     }

@@ -41,6 +41,7 @@ pub mod topic {
     pub const PILL: u32 = 1 << 21;
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
+    pub const DOWNLOADS: u32 = 1 << 24;
     pub const PLAYERS: u32 = 1 << 24;
     pub const ALL: u32 = u32::MAX;
 }
@@ -81,6 +82,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Apps | I::Files) | What::Widget(I::Apps | I::Files) => APPS | ICONS,
         What::Island(I::Memory | I::Cpu | I::Disk | I::Network) => STATS,
         What::Widget(I::Memory | I::Cpu | I::Disk | I::Network) => STATS | ICONS,
+        What::Island(I::Downloads) | What::Widget(I::Downloads) => DOWNLOADS | ICONS | VIEW,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Island(I::Github) | What::Widget(I::Github) => GITHUB,
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
@@ -150,6 +152,7 @@ pub fn key(st: &State, w: &What) -> Key {
         // The results are chrome, not a list, and the panel changes size: a page change.
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
+        What::Settings(_) if settings::finding(st) => ("settings".into(), "found".into()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
     };

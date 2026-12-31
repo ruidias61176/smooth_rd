@@ -681,7 +681,8 @@ impl App {
     fn name_target(&mut self, n: usize, key: &str) {
         self.hide_tip();
         let monitor = self.screens[n].m.id;
-        let (Some(name), Some(from)) = (self.st.target_name(key), self.button_place(monitor, key)) else { return };
+        let Some(from) = self.button_place(monitor, key) else { return };
+        let name = self.st.target_name(key).unwrap_or_else(|| tr("Open with {}").replace("{}", &self.st.app_name(key)));
         self.shown.tip = Some(Panel { what: What::Tip(name), monitor, from });
         self.dirty |= topic::VIEW;
     }
@@ -872,7 +873,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips | Field::Find) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -1256,7 +1257,7 @@ impl App {
 
     // Dragging from other programs.
 
-    pub fn dragged(&mut self, h: isize, at: Option<(i32, i32)>) {
+    pub fn dragged(&mut self, h: isize, at: Option<(i32, i32)>, papers: bool) {
         let Some(n) = self.index(h) else { return };
         match at {
             Some((x, y)) => {
@@ -1269,7 +1270,8 @@ impl App {
                     (Some((Slot::Pop | Slot::Sheet, _)), Some(What::Links(p))) => Some(p.clone()),
                     _ => None,
                 };
-                let over = key.filter(|k| k == folders::BIN_ID || !self.st.links(k).is_empty()).or(panel);
+                let app = key.as_ref().filter(|k| papers && (self.st.joining.as_ref() == Some(*k) || self.opens_files(k))).cloned();
+                let over = key.filter(|k| k == folders::BIN_ID || !self.st.links(k).is_empty()).or(panel).or(app);
                 let taken = over.is_some();
                 if self.st.joining != over {
                     match &over {
@@ -1316,8 +1318,10 @@ impl App {
             if files.is_empty() {
             } else if key == folders::BIN_ID {
                 crate::jobs::throw_away(&self.link, files);
-            } else {
+            } else if !self.st.links(&key).is_empty() {
                 self.add_links(&key, files);
+            } else {
+                self.open_files(key, files);
             }
             return self.after(Tick::Unhover, 350);
         }

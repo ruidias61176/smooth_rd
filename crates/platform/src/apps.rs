@@ -323,6 +323,40 @@ fn steam_icon(app: &str, px: i32) -> Option<Pixels> {
     }
 }
 
+/// Open files with an app. `exe` is what its windows belong to, for an app that Windows has no entry for.
+/// After Smooth 0.7.
+pub fn open_files(id: &str, exe: &str, files: &[String]) -> bool {
+    let args = |own: &str| smooth_core::tasks::arguments(own, files);
+    // A program, or a shortcut, which adds its own arguments by itself.
+    if id.contains(":\\") {
+        return crate::util::run(id, &args(""), false);
+    }
+    if id.contains('!') {
+        return packaged(id, files, &args("")).is_ok();
+    }
+    let i = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok());
+    let (target, own) = i.map(|i| (prop(&i, &PKEY_Link_TargetParsingPath), prop(&i, &PKEY_Link_Arguments))).unwrap_or_default();
+    if target.contains(":\\") {
+        return crate::util::run(&target, &args(&own), false);
+    }
+    !exe.is_empty() && crate::util::run(exe, &args(""), false)
+}
+/// Apps from the Store get files from Windows, if they have said that they open such ones. The others may still
+/// look at their arguments.
+fn packaged(id: &str, files: &[String], args: &str) -> Result<()> {
+    unsafe {
+        let m: IApplicationActivationManager = CoCreateInstance(&ApplicationActivationManager, None, CLSCTX_ALL)?;
+        let id = HSTRING::from(id);
+        let open = || -> Result<u32> {
+            let ids: Vec<_> = files.iter().map(|f| ILCreateFromPathW(&HSTRING::from(f))).filter(|p| !p.is_null()).collect();
+            let all = SHCreateShellItemArrayFromIDLists(&ids.iter().map(|p| *p as *const _).collect::<Vec<_>>());
+            ids.iter().for_each(|p| ILFree(Some(*p)));
+            m.ActivateForFile(&id, &all?, w!("open"))
+        };
+        open().or_else(|_| m.ActivateApplication(&id, &HSTRING::from(args), AO_NONE)).map(|_| ())
+    }
+}
+
 pub fn launch(id: &str, admin: bool) -> bool {
     if id.starts_with("steam:") {
         return crate::util::open(id);
@@ -519,7 +553,7 @@ impl Drop for Source {
 pub fn desktop() -> Option<PathBuf> {
     known_dir(&FOLDERID_Desktop)
 }
-fn known_dir(id: &GUID) -> Option<PathBuf> {
+pub fn known_dir(id: &GUID) -> Option<PathBuf> {
     unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok().map(take).filter(|p| !p.is_empty()).map(PathBuf::from) }
 }
 fn steam_dirs() -> Vec<PathBuf> {

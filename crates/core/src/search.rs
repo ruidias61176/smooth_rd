@@ -33,6 +33,13 @@ pub fn score(query: &str, name: &str) -> Option<i32> {
     any.then_some(total - (low.len() as i32) / 4)
 }
 
+/// Whether every word of the query is in one of the texts.
+pub fn mentions(query: &str, texts: &[&str]) -> bool {
+    let plain = |t: &str| t.chars().map(fold).collect::<String>();
+    let texts: Vec<String> = texts.iter().map(|t| plain(t)).collect();
+    query.split_whitespace().map(plain).all(|w| texts.iter().any(|t| t.contains(&w)))
+}
+
 fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option<i32> {
     let n = q.len();
     if n > low.len() {
@@ -125,6 +132,11 @@ mod tests {
     use super::*;
     fn best<'a>(q: &str, names: &[&'a str]) -> Option<&'a str> {
         names.iter().filter_map(|n| score(q, n).map(|s| (s, *n))).max_by_key(|x| x.0).map(|x| x.1)
+    }
+    #[test]
+    fn words_anywhere_and_without_accents() {
+        assert!(mentions("icone tamanho", &["Tamanho dos ícones", "Barra"]) && mentions("BARRA icon", &["Tamanho dos ícones", "Barra"]));
+        assert!(!mentions("icone cor", &["Tamanho dos ícones", "Barra"]));
     }
     #[test]
     fn ranks() {

@@ -129,6 +129,8 @@ pub enum Island {
     Tray,
     /// Files and folders, apart from the apps.
     Files,
+    /// What a browser is getting. Only there while there is something to tell.
+    Downloads,
 }
 
 impl Island {
@@ -146,6 +148,7 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::Files,
+        Island::Downloads,
     ];
     /// The two that hold buttons which can be moved about.
     pub fn holds_buttons(self) -> bool {
@@ -257,6 +260,8 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    /// The island for downloads was put on the bar once. Whoever takes it off does not get it again.
+    pub downloads_came: bool,
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
@@ -506,6 +511,7 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            downloads_came: false,
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -642,6 +648,10 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        if !std::mem::replace(&mut self.bar.downloads_came, true) && !self.bar.order.contains(&Island::Downloads) {
+            let at = self.bar.order.iter().rposition(|i| i.holds_buttons()).map_or(self.bar.order.len(), |i| i + 1);
+            self.bar.order.insert(at, Island::Downloads);
+        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -667,7 +677,7 @@ impl Config {
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
     pub fn load(path: &Path) -> Config {
-        let Some(t) = crate::store::read(path) else { return Config::default() };
+        let Some(t) = crate::store::read(path) else { return Config::parse("") };
         if t.parse::<toml::Table>().is_err() {
             // A slip made by hand would otherwise be lost for good with the next change.
             let _ = std::fs::copy(path, path.with_extension("broken.toml"));
@@ -685,6 +695,14 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn downloads_come_once() {
+        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\", \"files\", \"cpu\"]");
+        assert_eq!(c.bar.order[3..], [Island::Files, Island::Downloads, Island::Cpu]);
+        c.bar.order.retain(|i| *i != Island::Downloads);
+        let c = Config::parse(&c.to_text().unwrap());
+        assert!(!c.bar.order.contains(&Island::Downloads));
+    }
     #[test]
     fn a_renamed_pin_stays_where_it_was() {
         let mut c = Config::default();
@@ -747,6 +765,7 @@ mod tests {
         c.shots.folder = "D:\\Capturas".into();
         assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
         c.bar.floating_panels = true;
+        c.repair();
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 

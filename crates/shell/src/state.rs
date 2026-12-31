@@ -141,6 +141,8 @@ pub enum Field {
     Rename,
     /// The greeting, one of `Hello::words`.
     Hello(u8),
+    /// What is looked for in the settings.
+    Find,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -263,6 +265,10 @@ pub enum Act {
     ColorPicker,
     /// Take a screenshot: of a part, or of everything.
     Capture(bool),
+    /// Open what was downloaded, or show it where it is if that would start something.
+    Fetched(String),
+    /// Copy the words in a picture.
+    ReadText(String),
     /// Choose where they go, or back to the desktop.
     ShotFolder,
     /// Everything into a file, out of one, and back to how it was before that.
@@ -372,6 +378,14 @@ pub struct Code {
     pub until: Instant,
 }
 
+/// A file that was downloaded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fetched {
+    pub path: String,
+    pub bytes: u64,
+    /// Until when the bar tells of it.
+    pub until: Option<Instant>,
+}
 /// A screenshot the pill has on offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
@@ -471,6 +485,9 @@ pub struct State {
     pub todos: Vec<Todo>,
     /// There is something to go back to after reading a backup.
     pub undo_import: bool,
+    /// What browsers are getting, and what has come lately, the newest first.
+    pub downloads: Vec<os::downloads::Download>,
+    pub fetched: Vec<Fetched>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -580,6 +597,8 @@ impl State {
             found: Default::default(),
             shot_keys_taken: false,
             undo_import: false,
+            downloads: vec![],
+            fetched: vec![],
             joining: None,
             told: Told::default(),
             calling: false,

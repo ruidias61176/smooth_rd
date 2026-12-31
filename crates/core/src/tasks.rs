@@ -161,9 +161,37 @@ pub fn own_shortcut<'a>(aumid: &str, shortcuts: &'a [Shortcut], apps: &[(&str, &
     (s.program.is_empty() && !s.file.is_empty() && !apps.iter().any(|a| a.0.eq_ignore_ascii_case(aumid))).then_some(&s.file)
 }
 
+/// Programs and shortcuts: whoever drags them to the bar wants to have them there.
+pub fn starts_something(file: &str) -> bool {
+    let low = file.to_lowercase();
+    [".exe", ".lnk", ".url", ".appref-ms"].iter().any(|e| low.ends_with(e))
+}
+/// Whether files can be handed to an app at all. A game of Steam is a link, and Explorer only shows files.
+pub fn takes_files(id: &str) -> bool {
+    !id.starts_with("steam:") && !id.eq_ignore_ascii_case("Microsoft.Windows.Explorer")
+}
+/// The arguments that make a program open files: its own come first, then every path in quotes.
+pub fn arguments(own: &str, files: &[String]) -> String {
+    let quoted = files.iter().map(|f| {
+        // A backslash before the last quote would make that a part of the path, as in `"C:\"`.
+        let end = f.len() - f.trim_end_matches('\\').len();
+        format!("\"{f}{}\"", "\\".repeat(end))
+    });
+    let own = Some(own.trim().to_string()).filter(|o| !o.is_empty());
+    own.into_iter().chain(quoted).collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn files_for_an_app() {
+        let f = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(arguments("", &f(&[r"C:\a b.docx", r"D:\x.docx"])), r#""C:\a b.docx" "D:\x.docx""#);
+        assert_eq!(arguments(" -n ", &f(&["C:\\"])), "-n \"C:\\\\\"");
+        assert!(starts_something(r"C:\A.LNK") && !starts_something(r"C:\a.docx") && !starts_something(r"C:\Work"));
+        assert!(takes_files("Word") && !takes_files("steam:1") && !takes_files("Microsoft.Windows.Explorer"));
+    }
     #[test]
     fn documents_stay_what_they_are() {
         for (id, is) in [(r"C:\a\Plan.docx", true), (r"D:\Work\2026.1", true), (r"C:\Work", true), (r"C:\a\b.EXE", false), (r"C:\a\b.lnk", false), ("MSEdge", false)] {

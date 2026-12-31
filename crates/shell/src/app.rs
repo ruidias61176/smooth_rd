@@ -38,6 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Minute,
+    /// The bar has told of a download for long enough.
+    Fetched,
     Second,
     Stats,
     /// Something the pill shows has run out.
@@ -346,6 +348,7 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
+        os::downloads::watch(a.link.post(Msg::Download));
         a.refresh_apps();
         jobs::bin(&a.link);
         a.wallpaper();
@@ -657,6 +660,14 @@ impl App {
                     self.after(Tick::Github, 60 * 60_000);
                 }
             }
+            Tick::Fetched => {
+                let now = Instant::now();
+                self.st.fetched.iter_mut().for_each(|f| f.until = f.until.filter(|u| *u > now));
+                self.dirty |= topic::DOWNLOADS;
+                if let Some(next) = self.st.fetched.iter().filter_map(|f| f.until).min() {
+                    self.at(Tick::Fetched, next);
+                }
+            }
             Tick::Pins => {
                 let of_folders = self.st.cfg.bar.links.values().flatten();
                 let pins: Vec<String> = self.st.pins().iter().chain(of_folders).filter(|p| p.contains(":\\")).cloned().collect();
@@ -788,7 +799,7 @@ impl App {
                 self.dirty |= topic::ICONS | topic::APPS;
             }
             Ev::Pin(files) => self.pin_files(files, Island::Files),
-            Ev::Drag(h, at) => self.dragged(h, at),
+            Ev::Drag(h, at, papers) => self.dragged(h, at, papers),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
             e => self.input(e),
         }
@@ -985,6 +996,9 @@ impl App {
             },
             Msg::Shot(s) => self.shot_saved(s),
             Msg::Backup(e) => self.backed_up(e),
+            Msg::Download(e) => self.download(e),
+            Msg::Words(r) => self.read_text(r),
+            Msg::NotOpened(name) => self.say(&name, tr("It did not take the file")),
             Msg::ShotFolder(p) => self.set(|c| c.shots.folder = p),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
@@ -1647,6 +1661,11 @@ impl App {
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
         let fresh = self.panel() != Some(&what);
+        // A page was chosen: nothing is looked for any more.
+        if matches!(what, What::Settings(_)) && self.st.drafts.remove(&Field::Find).is_some_and(|t| !t.is_empty()) {
+            self.set_field(None);
+            self.dirty |= topic::EDIT;
+        }
         let was = std::mem::take(&mut self.soft);
         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.passing = None;
@@ -1866,6 +1885,21 @@ impl App {
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
+    }
+    /// How long the bar tells of a file that is here.
+    const FETCHED: Duration = Duration::from_secs(120);
+    fn download(&mut self, e: os::downloads::Event) {
+        match e {
+            os::downloads::Event::Running(v) => self.st.downloads = v,
+            os::downloads::Event::Done { path, bytes } => {
+                let until = Instant::now() + Self::FETCHED;
+                self.st.fetched.retain(|f| f.path != path);
+                self.st.fetched.insert(0, Fetched { path, bytes, until: Some(until) });
+                self.st.fetched.truncate(5);
+                self.at(Tick::Fetched, until);
+            }
+        }
+        self.dirty |= topic::DOWNLOADS;
     }
     /// Events that are about to start.
     fn remind(&mut self) {

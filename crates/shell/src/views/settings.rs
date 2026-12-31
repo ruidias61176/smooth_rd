@@ -45,10 +45,12 @@ pub fn draw(ui: &mut Ui, p: Page) {
     mark(ui, top.cut_left(24.0).center(24.0, 24.0));
     top.cut_left(9.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
+    ui.field(nav.cut_top(34.0), Field::Find, tr("Find a setting"), Some(g::SEARCH), 13.0);
     nav.cut_top(6.0);
+    let finding = finding(ui.st);
     for x in Page::ALL {
-        let r = nav.cut_top(40.0).inset(0.0, 1.5);
-        let on = x == p;
+        let r = nav.cut_top(38.0).inset(0.0, 1.5);
+        let on = x == p && !finding;
         let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, 12.0));
@@ -66,43 +68,99 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.text(if finding { tr("Find a setting") } else { page(p).1 }, head, 20.0, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
-    let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
-        rows(&mut l, p);
-        1e5 - l.a.h
-    };
+    let h = 1e5 - fill(ui, rect(0.0, 0.0, a.w, 1e5), true, p);
+    if finding && h == 0.0 {
+        ui.center(tr("No setting has to do with that"), a, 13.0, 400, c.dim);
+        return;
+    }
     ui.out.body = Some((a, h + 12.0));
 }
 
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
-    rows(&mut List { ui, a, dry: false }, p);
+    fill(ui, a, false, p);
+}
+
+/// Whether something is looked for, instead of a page being shown.
+pub fn finding(st: &State) -> bool {
+    !st.draft(Field::Find).trim().is_empty()
+}
+/// The rows of a page, or those of all pages that have to do with what is looked for. Returns the height that is left.
+fn fill(ui: &mut Ui, a: Rect, dry: bool, p: Page) -> f32 {
+    let mut l = List { ui, a, dry, find: None };
+    if !finding(l.ui.st) {
+        rows(&mut l, p);
+        return l.a.h;
+    }
+    for p in Page::ALL {
+        l.find = Some(Find { page: p, named: false, section: String::new() });
+        rows(&mut l, p);
+    }
+    l.a.h
 }
 
 struct List<'u, 'a, 'p> {
     ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
+    /// Set while only the rows are wanted that have to do with what is looked for.
+    find: Option<Find>,
+}
+struct Find {
+    page: Page,
+    /// Whether its name stands above its rows already.
+    named: bool,
+    section: String,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
 
 impl List<'_, '_, '_> {
     fn section(&mut self, s: &str) {
+        if let Some(f) = &mut self.find {
+            f.section = s.into();
+            return;
+        }
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
         if !self.dry {
             self.ui.text(s, r.inset(4.0, 0.0), 12.5, 600, self.ui.c.dim);
         }
     }
+    /// Whether this row has to do with what is looked for. Above the first one of a page goes the name of the page.
+    fn wanted(&mut self, title: &str, sub: &str) -> bool {
+        let Some(f) = &mut self.find else { return true };
+        let (p, name) = (f.page, page(f.page).1);
+        if !smooth_core::search::mentions(self.ui.st.draft(Field::Find), &[title, sub, &f.section, name]) {
+            return false;
+        }
+        if !std::mem::replace(&mut f.named, true) {
+            self.a.cut_top(8.0);
+            let r = self.a.cut_top(28.0);
+            if !self.dry {
+                let c = self.ui.c;
+                let w = self.ui.p.measure(name, 12.5, 600) + 16.0;
+                let r = rect(r.x - 4.0, r.y, w, r.h);
+                self.ui.spot(r, name, 9.0, Act::Open(What::Settings(p)));
+                self.ui.text(name, r.inset(8.0, 0.0), 12.5, 600, c.dim);
+            }
+        }
+        true
+    }
     /// Inline controls use the padded content area. A switch uses the entire card.
     fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
     fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
+        if !self.wanted(title, sub) {
+            return None;
+        }
+        // Away from its section, "Its icon" would not say whose.
+        let section = self.find.as_ref().map_or(String::new(), |f| f.section.clone());
+        let sub = if sub.is_empty() { section.as_str() } else { sub };
         let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
         if self.dry {
             return None;
@@ -155,6 +213,9 @@ impl List<'_, '_, '_> {
         }
     }
     fn note(&mut self, s: &str) {
+        if self.find.is_some() {
+            return;
+        }
         let w = self.a.w - 8.0;
         let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
@@ -177,6 +238,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
         Island::Files => tr("Files"),
+        Island::Downloads => tr("Downloads"),
         Island::Memory => tr("Memory"),
         Island::Cpu => tr("Processor"),
         Island::Disk => tr("Disks"),
@@ -282,7 +344,8 @@ fn rows(l: &mut List, p: Page) {
             l.switch(tr("Recycle Bin"), tr("Beside the pinned files; let files go over it to delete them"), bin, Act::Bin(!bin));
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && !matches!(i, Island::Tray | Island::Files)) {
                 let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+                let sub = if i == Island::Downloads { tr("Only there while a browser gets a file, and a little after") } else { "" };
+                l.switch(island_name(i), sub, on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
