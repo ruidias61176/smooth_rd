@@ -274,6 +274,8 @@ pub struct Bar {
     pub icon_size: f32,
     pub magnify: bool,
     pub middle_click_closes: bool,
+    /// A ring around a browser says how far it is with a download.
+    pub download_ring: bool,
     pub labels: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
@@ -520,6 +522,7 @@ impl Default for Bar {
             icon_size: 26.0,
             magnify: true,
             middle_click_closes: false,
+            download_ring: true,
             labels: true,
             disk: DiskShows::Free,
             pins: None,

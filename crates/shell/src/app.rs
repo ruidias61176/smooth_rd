@@ -663,8 +663,9 @@ impl App {
             Tick::Fetched => {
                 let now = Instant::now();
                 self.st.fetched.iter_mut().for_each(|f| f.until = f.until.filter(|u| *u > now));
+                self.st.arrived.retain(|a| a.1 > now);
                 self.dirty |= topic::DOWNLOADS;
-                if let Some(next) = self.st.fetched.iter().filter_map(|f| f.until).min() {
+                if let Some(next) = self.st.fetched.iter().filter_map(|f| f.until).chain(self.st.arrived.iter().map(|a| a.1)).min() {
                     self.at(Tick::Fetched, next);
                 }
             }
@@ -1891,7 +1892,11 @@ impl App {
     fn download(&mut self, e: os::downloads::Event) {
         match e {
             os::downloads::Event::Running(v) => self.st.downloads = v,
-            os::downloads::Event::Done { path, bytes } => {
+            os::downloads::Event::Done { path, bytes, from } => {
+                let full = Instant::now() + Duration::from_secs(4);
+                self.st.arrived.retain(|a| a.0 != from);
+                self.st.arrived.push((from, full));
+                self.at(Tick::Fetched, full);
                 let until = Instant::now() + Self::FETCHED;
                 self.st.fetched.retain(|f| f.path != path);
                 self.st.fetched.insert(0, Fetched { path, bytes, until: Some(until) });

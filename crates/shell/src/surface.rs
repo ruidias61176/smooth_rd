@@ -210,7 +210,8 @@ struct Live {
     sprite: Sprite,
     pic: Option<(ContainerVisual, Layer)>,
     dot: Option<Frame>,
-    arc: Option<Arc>,
+    /// A ring in the visual that is moved, over a faint one that is always full.
+    arc: Option<(ContainerVisual, Arc)>,
 }
 
 /// What can happen to a picture.
@@ -462,18 +463,34 @@ impl Page {
                 }
                 Drawn::Ring(share, col) => {
                     let same = matches!(&live.sprite.draw, Drawn::Ring(was, c) if c == col && was.is_some() == share.is_some()) && live.sprite.r.w == s.r.w;
-                    let old = live.arc.take_if(|_| !same);
-                    if let Some(old) = &old {
-                        kids.Remove(&old.visual)?;
+                    if let Some((old, _)) = live.arc.take_if(|_| !same) {
+                        kids.Remove(&old)?;
                     }
                     let new = live.arc.is_none();
                     if new {
-                        let arc = Arc::new(cx.gfx, r, RING * k, *col)?;
-                        kids.InsertAtTop(&arc.visual)?;
-                        live.arc = Some(arc);
+                        let holder = cx.gfx.compositor.CreateContainerVisual()?;
+                        holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
+                        let own = Rect { x: 0.0, y: 0.0, ..r };
+                        let (track, arc) = (Arc::new(cx.gfx, own, RING * k, col.alpha(0.28))?, Arc::new(cx.gfx, own, RING * k, *col)?);
+                        track.fill(Some(1.0), None)?;
+                        holder.Children()?.InsertAtTop(&track.visual)?;
+                        holder.Children()?.InsertAtTop(&arc.visual)?;
+                        kids.InsertAtTop(&holder)?;
+                        if s.magnify {
+                            // It grows with the icon, from the edge that one stands on.
+                            let icon = (cx.st.cfg.bar.icon_size * k).min(r.h);
+                            holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: (r.h - icon) / 2.0 + self.ground(cx, icon), Z: 0.0 })?;
+                            if cx.st.cfg.bar.magnify && !cx.motion.reduced {
+                                cx.lens[s.file as usize].attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                            }
+                        }
+                        if fresh {
+                            fade(&holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                        }
+                        live.arc = Some((holder, arc));
                     }
-                    let arc = live.arc.as_ref().unwrap();
-                    arc.place(r)?;
+                    let (holder, arc) = live.arc.as_ref().unwrap();
+                    glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !new))?;
                     if new || live.sprite.draw != s.draw {
                         // The next number comes in a second; until then it is on its way there.
                         let time = Duration::from_millis(if new { 600 } else { 1000 });
@@ -526,7 +543,7 @@ impl Page {
         let out = cx.motion.popover();
         for (_, l) in old {
             let v: Visual = match (&l.pic, &l.dot) {
-                _ if l.arc.is_some() => l.arc.as_ref().unwrap().visual.cast()?,
+                _ if l.arc.is_some() => l.arc.as_ref().unwrap().0.cast()?,
                 (Some((holder, l)), _) => {
                     zoom(&l.visual, None, 0.4, out)?;
                     holder.cast()?

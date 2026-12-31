@@ -155,6 +155,12 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     }
 }
 
+/// The ring around a browser that downloads something.
+pub fn ring_around(st: &State, key: &str, icon: Rect, col: Color, file: bool, magnify: bool) -> Option<Sprite> {
+    // On the bar it has to stay inside the island.
+    let side = if magnify { (icon.w + 12.0).min(H - 2.0) } else { icon.w + 12.0 };
+    Some(Sprite { key: format!("ring:{key}"), r: rect(icon.cx() - side / 2.0, icon.cy() - side / 2.0, side, side), draw: Drawn::Ring(st.loading(key)?, col), magnify, file })
+}
 /// The files the bar still tells of.
 pub fn news(st: &State) -> Vec<&Fetched> {
     st.fetched.iter().filter(|f| f.until.is_some()).collect()
@@ -383,7 +389,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.x = 7.0;
             f.add(26.0, |ui, r| {
                 let q = r.center(26.0, 26.0);
-                ui.p.ring(q.cx(), q.cy(), (q.w - RING) / 2.0, RING, 1.0, c.track, c.track);
                 ui.p.icon(sign, q, 11.0, if sign == g::CHECK { c.good } else { c.text });
                 ui.out.sprites.push(Sprite { key: "ring:downloads".into(), r: q, draw: Drawn::Ring(ring, col), magnify: false, file: false });
             });
@@ -607,6 +612,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true, file });
+            ui.out.sprites.extend(ring_around(st, &t.id, icon, c.good, file, true));
             if !t.windows.is_empty() {
                 let w = if on {
                     16.0

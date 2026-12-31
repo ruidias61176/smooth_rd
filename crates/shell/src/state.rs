@@ -488,6 +488,8 @@ pub struct State {
     /// What browsers are getting, and what has come lately, the newest first.
     pub downloads: Vec<os::downloads::Download>,
     pub fetched: Vec<Fetched>,
+    /// The browsers that have just got all of a file, and until when that is shown.
+    pub arrived: Vec<(&'static str, Instant)>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -599,6 +601,7 @@ impl State {
             undo_import: false,
             downloads: vec![],
             fetched: vec![],
+            arrived: vec![],
             joining: None,
             told: Told::default(),
             calling: false,
@@ -717,6 +720,28 @@ impl State {
     }
     pub fn group(&self, id: u32) -> Option<&Group> {
         self.cfg.bar.groups.iter().find(|g| g.id == id)
+    }
+    /// Which browser a button is, and whether it has a window.
+    fn browser(&self, id: &str) -> Option<(&'static str, bool)> {
+        use smooth_core::downloads::browser;
+        let t = self.tasks.iter().find(|t| t.id == id);
+        let open = t.is_some_and(|t| !t.windows.is_empty());
+        Some((
+            browser(id)
+                .or_else(|| if id.contains('!') || id.contains("crx") { None } else { self.wins.iter().find(|w| t.is_some_and(|t| t.windows.contains(&w.hwnd))).and_then(|w| browser(&w.exe)) })?,
+            open,
+        ))
+    }
+    /// How far a button of the bar, or something in its group, is with what it downloads: `Some(None)` if nobody knows.
+    pub fn loading(&self, key: &str) -> Option<Option<f32>> {
+        if !self.cfg.bar.download_ring || self.downloads.is_empty() && self.arrived.is_empty() {
+            return None;
+        }
+        let all: Vec<_> = smooth_core::groups::members(&self.cfg.bar.groups, key).iter().filter_map(|id| self.browser(id)).collect();
+        // Until it is known which one it is, any that is open may be.
+        let ours = |from: &str| all.iter().any(|b| b.0 == from || from.is_empty() && b.1);
+        let going = self.downloads.iter().filter(|d| ours(d.from)).map(|d| (d.done, d.total));
+        smooth_core::downloads::together(going).or_else(|| self.arrived.iter().any(|a| ours(a.0)).then_some(Some(1.0)))
     }
     /// What to call a button that takes in what is dropped on it: a group, a folder with chosen links or the Recycle Bin.
     pub fn target_name(&self, key: &str) -> Option<String> {
@@ -871,6 +896,25 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn a_ring_around_the_browser_or_its_group() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
+        let task = |id: &str, w: isize| smooth_core::tasks::Task { id: id.into(), windows: vec![w], pinned: true };
+        st.tasks = vec![task("MSEdge", 1), task("Chrome", 2), task("Word", 3)];
+        let g = Group { id: 3, name: String::new(), apps: vec!["Chrome".into(), "Word".into()] };
+        let key = g.key();
+        st.cfg.bar.groups = vec![g];
+        let d = |from, done| os::downloads::Download { from, done, total: Some(100), ..Default::default() };
+        st.downloads = vec![d("Chrome", 50)];
+        assert_eq!((st.loading(&key), st.loading("Chrome"), st.loading("MSEdge"), st.loading("Word")), (Some(Some(0.5)), Some(Some(0.5)), None, None));
+        st.downloads = vec![d("", 50)];
+        assert_eq!((st.loading(&key), st.loading("MSEdge"), st.loading("Word")), (Some(Some(0.5)), Some(Some(0.5)), None), "nobody knows yet whose it is");
+        st.downloads.clear();
+        st.arrived = vec![("Edge", Instant::now())];
+        assert_eq!((st.loading(&key), st.loading("MSEdge")), (None, Some(Some(1.0))));
+        st.cfg.bar.download_ring = false;
+        assert_eq!(st.loading("MSEdge"), None);
     }
     #[test]
     fn what_takes_things_in_has_a_name() {

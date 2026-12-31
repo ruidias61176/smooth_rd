@@ -170,7 +170,7 @@ mod tests {
         st.cfg.repair();
         let there = |st: &State, ctx: &mut Ctx| islands(st, &sh, ctx, None).iter().find(|i| i.0 == Island::Downloads).map(|i| i.1.w);
         assert_eq!(there(&st, &mut ctx), None);
-        let d = smooth_platform::downloads::Download { file: "a.pdf.crdownload".into(), name: "a.pdf".into(), done: 30, total: Some(100), speed: 0.0 };
+        let d = smooth_platform::downloads::Download { file: "a.pdf.crdownload".into(), name: "a.pdf".into(), from: "Edge", done: 30, total: Some(100), speed: 0.0 };
         st.downloads = vec![d.clone()];
         let w = there(&st, &mut ctx).unwrap();
         st.downloads[0].done = 100;

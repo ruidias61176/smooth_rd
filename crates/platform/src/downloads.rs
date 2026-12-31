@@ -15,6 +15,8 @@ pub struct Download {
     pub file: String,
     /// What it will be called, if that is known.
     pub name: String,
+    /// The browser, once it is known.
+    pub from: &'static str,
     pub done: u64,
     pub total: Option<u64>,
     /// Bytes per second.
@@ -25,7 +27,7 @@ pub enum Event {
     /// All that are on their way.
     Running(Vec<Download>),
     /// This one is here.
-    Done { path: String, bytes: u64 },
+    Done { path: String, bytes: u64, from: &'static str },
 }
 
 /// One that has not grown for this long was left behind, or waits for somebody.
@@ -45,7 +47,7 @@ impl One {
         let old = m.as_ref().and_then(|m| m.modified().ok()?.elapsed().ok()).unwrap_or_default();
         let now = Instant::now();
         One {
-            d: Download { file: file.into(), name: working_name(file).into(), done: m.map_or(0, |m| m.len()), ..Default::default() },
+            d: Download { from: if file.ends_with(".part") { "Firefox" } else { "" }, file: file.into(), name: working_name(file).into(), done: m.map_or(0, |m| m.len()), ..Default::default() },
             grew: now.checked_sub(old).unwrap_or(now),
             looked: now,
             asked: 0,
@@ -72,7 +74,7 @@ impl One {
         if d.total.is_none() && self.asked < ASK && self.grew.elapsed() < STILL {
             self.asked += 1;
             if let Some(n) = webload::find(&d.file) {
-                d.total = n.total;
+                (d.total, d.from) = (n.total, n.from);
                 d.name = n.target.unwrap_or(std::mem::take(&mut d.name));
                 // It has said all it knows.
                 self.asked = ASK;
@@ -143,9 +145,9 @@ fn watch_in(dir: PathBuf, post: Post<Event>) {
                 }
                 Ok((FILE_ACTION_RENAMED_NEW_NAME, name)) => {
                     let from = std::mem::take(&mut from);
-                    let was = all.iter().position(|o| o.d.file == from).map(|i| all.remove(i));
+                    let mut was = all.iter().position(|o| o.d.file == from).map(|i| all.remove(i));
                     if unfinished(&name).is_some() {
-                        let mut one = was.unwrap_or_else(|| One::new(&dir, &name));
+                        let mut one = was.take().unwrap_or_else(|| One::new(&dir, &name));
                         one.d.name = Some(working_name(&name)).filter(|n| !n.is_empty()).map_or(one.d.name, str::to_string);
                         one.d.file = name;
                         // Under its new name there may be a note.
@@ -154,7 +156,7 @@ fn watch_in(dir: PathBuf, post: Post<Event>) {
                     } else if complete(&from, &name) {
                         let path = dir.join(name);
                         if let Ok(m) = path.metadata() {
-                            post(Event::Done { path: path.to_string_lossy().into_owned(), bytes: m.len() });
+                            post(Event::Done { path: path.to_string_lossy().into_owned(), bytes: m.len(), from: was.map_or("", |o| o.d.from) });
                         }
                     }
                 }
@@ -217,7 +219,7 @@ mod tests {
         std::fs::rename(&part, dir.join("a.pdf.crdownload")).unwrap();
         until("it has a name", &|e| matches!(e.last(), Some(Event::Running(v)) if v[0].name == "a.pdf"));
         std::fs::rename(dir.join("a.pdf.crdownload"), dir.join("a.pdf")).unwrap();
-        until("it is here", &|e| e.iter().any(|e| matches!(e, Event::Done { path, bytes: 5000 } if path.ends_with("a.pdf"))) && e.last() == Some(&Event::Running(vec![])));
+        until("it is here", &|e| e.iter().any(|e| matches!(e, Event::Done { path, bytes: 5000, .. } if path.ends_with("a.pdf"))) && e.last() == Some(&Event::Running(vec![])));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

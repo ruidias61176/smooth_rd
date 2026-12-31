@@ -140,12 +140,8 @@ impl Arc {
         s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
         s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
         visual.Shapes()?.Append(&s)?;
-        let a = Arc { visual, ring };
-        a.place(r)?;
-        Ok(a)
-    }
-    pub fn place(&self, r: Rect) -> Result<()> {
-        self.visual.SetOffset(v3(r.x, r.y))
+        visual.SetOffset(v3(r.x, r.y))?;
+        Ok(Arc { visual, ring })
     }
     /// It fills up to this in `time`, from where it is; `None`: a piece of it goes round and round, for as long as this ring
     /// is there. Without a time it is there at once and stands still.

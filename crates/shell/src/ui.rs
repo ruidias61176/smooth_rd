@@ -488,7 +488,8 @@ pub fn bytes(n: u64) -> String {
 mod tests {
     use super::*;
     /// `SMOOTH_DRAW=folder` keeps the picture.
-    /// Only a real Windows can move things by itself.
+    /// Only a real Windows can move things by itself, and has all that this one needs to start.
+    #[cfg(target_env = "msvc")]
     #[test]
     fn a_ring_fills() {
         use std::time::Duration;
@@ -502,7 +503,6 @@ mod tests {
                 arc.fill(share, time).unwrap();
             }
         }
-        arc.place(rect(9.0, 7.0, 26.0, 26.0)).unwrap();
     }
     #[test]
     fn start_buttons() {

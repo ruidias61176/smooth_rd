@@ -23,6 +23,23 @@ pub fn starts_something(name: &str) -> bool {
         lnk url rdp website library-ms search-ms settingcontent-ms iso img vhd vhdx";
     name.rsplit_once('.').is_some_and(|(_, end)| PROGRAMS.split_whitespace().any(|p| p == end.trim_end().to_lowercase()))
 }
+/// Which browser a program or a button of the bar is. Not the pages it shows in windows of their own.
+pub fn browser(id: &str) -> Option<&'static str> {
+    let low = id.to_lowercase();
+    if low.contains('!') || low.contains("crx") {
+        return None;
+    }
+    let name = low.rsplit('\\').next().unwrap_or(&low);
+    let known = [("msedge", "Edge"), ("chrome", "Chrome"), ("brave", "Brave"), ("opera", "Opera"), ("firefox", "Firefox")];
+    known.iter().find(|k| name.starts_with(k.0)).map(|k| k.1)
+}
+/// How far all of them are together: `None` if there is none, `Some(None)` if nobody knows. Never quite there, as only the
+/// browser can say so.
+pub fn together(all: impl Iterator<Item = (u64, Option<u64>)>) -> Option<Option<f32>> {
+    let all: Vec<_> = all.collect();
+    let (done, total) = all.iter().filter_map(|d| Some((d.0, d.1?))).fold((0, 0), |s, d| (s.0 + d.0, s.1 + d.1));
+    (!all.is_empty()).then(|| share(done, Some(total)).map(|v| v.min(0.99)))
+}
 /// How far it is, if anybody knows how much there is to come.
 pub fn share(done: u64, total: Option<u64>) -> Option<f32> {
     total.filter(|t| *t > 0).map(|t| (done as f64 / t as f64).min(1.0) as f32)
@@ -48,6 +65,16 @@ mod tests {
         assert!(!complete("Unconfirmed 482913.crdownload", "report.pdf.crdownload"), "still on its way");
         assert!(!complete("report.pdf", "report (old).pdf"), "somebody tidies up");
         assert!(!complete("~WRD0001.tmp", "Ata.docx"), "Word saves like this");
+    }
+    #[test]
+    fn browsers_and_what_they_get() {
+        assert_eq!(
+            ["MSEdge", r"C:\Program Files\Google\Chrome\Application\chrome.exe", "Brave.Default", "Firefox-308046B0AF4A39CB"].map(browser),
+            [Some("Edge"), Some("Chrome"), Some("Brave"), Some("Firefox")]
+        );
+        assert_eq!(["Chrome._crx_abc", "Word", r"C:\chrome\notes.exe", "Some.App!Edge"].map(browser), [None; 4]);
+        let t = |v: &[(u64, Option<u64>)]| together(v.iter().copied());
+        assert_eq!((t(&[]), t(&[(5, None)]), t(&[(5, None), (10, Some(40))]), t(&[(40, Some(40))])), (None, Some(None), Some(Some(0.25)), Some(Some(0.99))));
     }
     #[test]
     fn names_on_the_way() {
