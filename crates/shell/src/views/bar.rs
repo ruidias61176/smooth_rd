@@ -160,7 +160,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
 pub fn ring_around(st: &State, key: &str, icon: Rect, col: Color, file: bool, magnify: bool) -> Option<Sprite> {
     // On the bar it has to stay inside the island.
     let side = if magnify { (icon.w + 12.0).min(H - 2.0) } else { icon.w + 12.0 };
-    Some(Sprite { key: format!("ring:{key}"), r: rect(icon.cx() - side / 2.0, icon.cy() - side / 2.0, side, side), draw: Drawn::Ring(st.loading(key)?, col), magnify, file })
+    Some(Sprite { key: format!("ring:{key}"), r: rect(icon.cx() - side / 2.0, icon.cy() - side / 2.0, side, side), draw: Drawn::Ring(st.loading(key)?, col), badge: None, magnify, file })
 }
 /// The files the bar still tells of.
 pub fn news(st: &State) -> Vec<&Fetched> {
@@ -404,7 +404,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.add(26.0, |ui, r| {
                 let q = r.center(26.0, 26.0);
                 ui.p.icon(sign, q, 11.0, if sign == g::CHECK { c.good } else { c.text });
-                ui.out.sprites.push(Sprite { key: "ring:downloads".into(), r: q, draw: Drawn::Ring(ring, col), magnify: false, file: false });
+                ui.out.sprites.push(Sprite { key: "ring:downloads".into(), r: q, draw: Drawn::Ring(ring, col), badge: None, magnify: false, file: false });
             });
             f.gap(9.0);
             let wide = |s: &str, size, weight| f.sh.measure(s, size, weight, None).0;
@@ -596,7 +596,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     if !file {
         f.add(SLOT, |ui, r| {
             let a = r.center(36.0, 32.0);
-            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: start(st), magnify: true, file });
+            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: start(st), badge: None, magnify: true, file });
             let s = ui.spot(a, tr("Start"), 11.0, Act::Toggle(What::Start));
             s.alt = Act::Open(What::Menu(Menu::Power));
             s.pic = Some(START.into());
@@ -623,12 +623,31 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, act);
             s.alt = Act::Open(What::Menu(menu));
             s.tip = Some(if st.gone.contains(&t.id) { format!("{name}: {}", tr("This file is not there any more")) } else { name });
+            let (badge, progress) = (st.badge(t), st.progress(t));
+            s.detail = match (progress, &badge) {
+                (Some(p), _) => percent(p.percent as f32 / 100.0),
+                (_, Some(Badge::Number(n))) => n.clone(),
+                _ => String::new(),
+            };
+            if let (Some(_), Some(tip)) = (progress, &mut s.tip) {
+                *tip += &format!(" · {}", s.detail);
+            }
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
-            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true, file });
+            ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, badge, magnify: true, file });
             ui.out.sprites.extend(ring_around(st, &t.id, icon, c.accent, file, true));
-            if !t.windows.is_empty() {
+            if let Some(p) = progress {
+                // The dot grows along a line below the icon. It comes first, since each goes beneath the ones before.
+                let col = match p.pace {
+                    smooth_platform::tray::Pace::Going => c.accent,
+                    smooth_platform::tray::Pace::Paused => c.warn,
+                    smooth_platform::tray::Pace::Failed => c.bad,
+                };
+                for (key, w, col) in [("dot", (icon.w * p.percent as f32 / 100.0).max(4.0), col), ("line", icon.w, c.faint.alpha(c.faint.a * 0.6))] {
+                    ui.out.sprites.push(Sprite { key: format!("{key}:{}", t.id), r: rect(icon.x, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false, file });
+                }
+            } else if !t.windows.is_empty() {
                 let w = if on {
                     16.0
                 } else if t.windows.len() > 1 {
@@ -643,7 +662,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 } else {
                     c.faint
                 };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), magnify: false, file });
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false, file });
             }
         });
     }

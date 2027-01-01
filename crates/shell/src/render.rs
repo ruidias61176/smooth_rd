@@ -421,6 +421,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         for s in &out.sprites {
             draw_sprite(p, &st.pal, &s.draw, s.r);
+            if let Some(b) = &s.badge {
+                b.draw(p, b.place(s.r));
+            }
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {

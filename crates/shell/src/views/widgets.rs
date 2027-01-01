@@ -354,7 +354,7 @@ fn place(ui: &mut Ui, n: usize, top: f32, name: &str, act: Act, menu: Menu, draw
         Some(id) => {
             s.drag = Some(id.into());
             s.pic = Some(tile_key(id));
-            ui.out.sprites.push(Sprite { key: tile_key(id), r: pic, draw, magnify: false, file: false });
+            ui.out.sprites.push(Sprite { key: tile_key(id), r: pic, draw, badge: None, magnify: false, file: false });
         }
         None => draw_sprite(ui.p, &c, &draw, pic),
     }

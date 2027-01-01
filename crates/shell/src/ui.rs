@@ -131,12 +131,55 @@ pub struct Spot {
     pub pic: Option<String>,
 }
 
+/// What an app wants to say on its icon.
+#[derive(Clone)]
+pub enum Badge {
+    /// Painted by the program.
+    Picture(Rc<Bitmap>),
+    /// To be painted by us; empty for a plain dot.
+    Number(String),
+}
+impl PartialEq for Badge {
+    fn eq(&self, o: &Self) -> bool {
+        match (self, o) {
+            (Badge::Picture(a), Badge::Picture(b)) => Rc::ptr_eq(a, b),
+            (Badge::Number(a), Badge::Number(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+impl Badge {
+    /// Where it goes on an icon: over the upper right corner and a little beyond, large enough to read a number, small
+    /// enough to leave the icon recognisable.
+    pub fn place(&self, icon: Rect) -> Rect {
+        let n = (icon.w * 0.62).round();
+        let (w, h) = match self {
+            Badge::Number(t) if t.is_empty() => (n * 0.65, n * 0.65),
+            Badge::Number(t) => (n * [1.0, 1.0, 1.25, 1.6][t.len().min(3)], n),
+            Badge::Picture(_) => (n, n),
+        };
+        rect((icon.right() + icon.w * 0.2 - w).round(), (icon.y - icon.w * 0.16).round(), w.round(), h.round())
+    }
+    pub fn draw(&self, p: &Painter, r: Rect) {
+        match self {
+            Badge::Picture(b) => p.image_fit(b, r, 1.0),
+            Badge::Number(t) => {
+                p.fill(r, r.h / 2.0, BADGE);
+                p.text(t, r, Ui::style(r.h * 0.68, 700, Color::WHITE, Align::Center));
+            }
+        }
+    }
+}
+/// The red that programs use for theirs, dark enough for white letters.
+const BADGE: Color = smooth_core::color::rgb(0xd92d3a);
+
 /// A picture that keeps its identity between redraws, so it can glide to its new place.
 #[derive(Clone)]
 pub struct Sprite {
     pub key: String,
     pub r: Rect,
     pub draw: Drawn,
+    pub badge: Option<Badge>,
     /// Grows when the pointer comes near.
     pub magnify: bool,
     /// It is on the island of files, which has a lens of its own.

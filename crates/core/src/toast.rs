@@ -143,6 +143,19 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// What to write on the badge of an app: its number, or nothing for a sign that only wants to be noticed. `None`: no badge.
+pub fn badge(xml: &str) -> Option<String> {
+    let rest = &xml[xml.find("<badge")? + 6..];
+    let v = attr(&rest[..end_of_tag(rest)?], "value")?;
+    match v.trim().parse::<u32>() {
+        Ok(0) => None,
+        Ok(n) if n > 99 => Some("99+".into()),
+        Ok(n) => Some(n.to_string()),
+        // The others tell how the app is doing, such as `available` or `playing`.
+        Err(_) => ["activity", "alarm", "alert", "attention", "error", "newMessage"].contains(&v.trim()).then(String::new),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

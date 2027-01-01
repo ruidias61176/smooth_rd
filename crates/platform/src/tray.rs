@@ -4,7 +4,9 @@ use crate::image::{self, Pixels};
 use crate::util::{hwnd, id, text};
 use crate::Post;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::Arc;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
@@ -56,6 +58,10 @@ fn pin_key(r: &Request, by_guid: bool) -> String {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    /// The small pictures programs put on their taskbar buttons, most often a number.
+    Badges(Badges),
+    /// How far they are with something, by window.
+    Progress(HashMap<isize, Progress>),
     Icons(Vec<Icon>),
     /// An old-style balloon: icon owner, title, text.
     Balloon {
@@ -63,6 +69,22 @@ pub enum Event {
         title: String,
         body: String,
     },
+}
+
+/// By window.
+pub type Badges = HashMap<isize, Arc<Pixels>>;
+
+/// How far a program is, such as with copying files, as it tells its taskbar button.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Progress {
+    pub percent: u8,
+    pub pace: Pace,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pace {
+    Going,
+    Paused,
+    Failed,
 }
 
 /// One request to add, change or remove an icon, as it travels between processes.
@@ -165,8 +187,41 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
     }
 }
 
+/// Keep the badge of a window, or take it away. Says whether anything changed.
+fn put_badge(all: &mut Badges, window: isize, image: Option<Pixels>) -> bool {
+    match image {
+        Some(p) if all.get(&window).is_some_and(|old| **old == p) => false,
+        Some(p) => {
+            all.insert(window, p.into());
+            true
+        }
+        None => all.remove(&window).is_some(),
+    }
+}
+
+/// Keep what a window says about its progress. Says whether anything changed that can be seen.
+fn put_progress(all: &mut HashMap<isize, Progress>, window: isize, m: u32, l: isize) -> bool {
+    let was = all.get(&window).copied();
+    let now = match (m, TBPFLAG(l as i32)) {
+        // A number alone starts it, too.
+        (DONE, _) => Some(Progress { percent: (l.clamp(0, WHOLE) * 100 / WHOLE) as u8, pace: was.map_or(Pace::Going, |p| p.pace) }),
+        (_, TBPF_NORMAL) => Some(Progress { percent: was.map_or(0, |p| p.percent), pace: Pace::Going }),
+        (_, TBPF_PAUSED) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Paused }),
+        (_, TBPF_ERROR) => Some(Progress { percent: was.map_or(100, |p| p.percent), pace: Pace::Failed }),
+        // Finished, or at work without knowing for how long.
+        _ => None,
+    };
+    match now {
+        Some(p) => all.insert(window, p),
+        None => all.remove(&window),
+    };
+    was != now
+}
+
 struct Host {
     icons: Vec<Icon>,
+    badges: Badges,
+    progress: HashMap<isize, Progress>,
     post: Post<Event>,
 }
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
@@ -185,16 +240,60 @@ fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
 }
 
 /// Programs look on the first taskbar for the window that keeps the list of tasks. Without it `ITaskbarList` refuses to
-/// work at all, which some programs do not survive. Explorer still has one, and a new one whenever it starts again.
-unsafe fn lend_tasks(h: HWND) {
-    const NAME: PCWSTR = w!("TaskbandHWND");
-    unsafe {
-        let real = explorer().map(|e| GetPropW(e, NAME)).unwrap_or_default();
-        if real == GetPropW(h, NAME) {
-            return;
-        }
-        let _ = if real.is_invalid() { RemovePropW(h, NAME).map(|_| ()) } else { SetPropW(h, NAME, Some(real)) };
+/// work at all, which some programs do not survive. Ours takes its place on our taskbar; nothing of Explorer is changed.
+const TASKS: PCWSTR = w!("TaskbandHWND");
+/// `ITaskbarList3::SetOverlayIcon`: a window and its icon. Like the icons themselves, not documented.
+const OVERLAY: u32 = WM_USER + 79;
+/// How far it is, out of `WHOLE`, and how it is going (`SetProgressValue`, `SetProgressState`).
+const DONE: u32 = WM_USER + 64;
+const PACE: u32 = WM_USER + 65;
+const WHOLE: isize = 65534;
+
+/// Explorer's own list of tasks. It has a new one whenever it starts again.
+fn real_tasks() -> Option<HWND> {
+    let h = HWND(unsafe { GetPropW(explorer()?, TASKS) }.0);
+    unsafe { IsWindow(Some(h)) }.as_bool().then_some(h)
+}
+/// Stands in for Explorer's list of tasks: looks at the badges and passes everything on, so Explorer has them too.
+unsafe extern "system" fn tasks_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if m < WM_USER {
+        return unsafe { DefWindowProcW(h, m, w, l) };
     }
+    if let DONE | PACE = m {
+        let news = HOST.with_borrow_mut(|host| {
+            let host = host.as_mut()?;
+            put_progress(&mut host.progress, w.0 as isize, m, l.0).then(|| (host.post.clone(), host.progress.clone()))
+        });
+        if let Some((post, all)) = news {
+            post(Event::Progress(all));
+        }
+    }
+    if m == OVERLAY {
+        // The icon belongs to the program and may be gone once it has its answer.
+        let image = if l.0 != 0 && badges_wanted() { image::from_hicon(HICON(l.0 as _)) } else { None };
+        badges(|all| put_badge(all, w.0 as isize, image));
+    }
+    let Some(real) = real_tasks() else { return LRESULT(0) };
+    let mut out = 0usize;
+    unsafe {
+        SendMessageTimeoutW(real, m, w, l, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 1500, Some(&mut out));
+    }
+    LRESULT(out as isize)
+}
+/// Change them, and tell if anything did.
+fn badges(change: impl FnOnce(&mut Badges) -> bool) {
+    let news = HOST.with_borrow_mut(|host| {
+        let host = host.as_mut()?;
+        change(&mut host.badges).then(|| (host.post.clone(), host.badges.clone()))
+    });
+    if let Some((post, all)) = news {
+        post(Event::Badges(all));
+    }
+}
+/// "Show badges on taskbar apps" in the settings of Windows.
+pub(crate) fn badges_wanted() -> bool {
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+    crate::util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarBadges") != Some(0)
 }
 
 const RAISE: usize = 1;
@@ -233,7 +332,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 ok
             }
             WM_TIMER => {
-                lend_tasks(h);
+                badges(|all| {
+                    let n = all.len();
+                    all.retain(|w, _| crate::wins::exists(*w));
+                    n != all.len()
+                });
+                HOST.with_borrow_mut(|host| host.iter_mut().for_each(|host| host.progress.retain(|w, _| crate::wins::exists(*w))));
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 if FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f != h) {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -254,7 +358,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DESTROY => {
-                let _ = RemovePropW(h, w!("TaskbandHWND"));
+                let _ = RemovePropW(h, TASKS);
                 PostQuitMessage(0);
                 LRESULT(0)
             }
@@ -274,21 +378,33 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], post }));
+        HOST.set(Some(Host { icons: vec![], badges: Badges::new(), progress: HashMap::new(), post }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
         // Programs running as administrator are allowed to talk to us, and so are the ones below.
         let _ = ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, None);
-        lend_tasks(h);
+        let class = w!("SmoothTasks");
+        let wc = WNDCLASSW { lpfnWndProc: Some(tasks_proc), hInstance: hi.into(), lpszClassName: class, ..Default::default() };
+        RegisterClassW(&wc);
+        let tasks = CreateWindowExW(Default::default(), class, None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(hi.into()), None).ok();
+        if let Some(t) = tasks.or_else(real_tasks) {
+            let _ = SetPropW(h, TASKS, Some(HANDLE(t.0)));
+        }
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
         let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
+        // And for their badges. Some set them again when they hear of a new button, others wait until theirs changes.
+        let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarButtonCreated")), WPARAM(0), LPARAM(0));
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
         }
+        if let Some(t) = tasks {
+            let _ = DestroyWindow(t);
+        }
+        let _ = UnregisterClassW(class, Some(hi.into()));
         WINDOW.store(0, Relaxed);
         let _ = UnregisterClassW(w!("Shell_TrayWnd"), Some(hi.into()));
     });
@@ -383,6 +499,27 @@ mod tests {
             b[8 + 24 + i * 2..][..2].copy_from_slice(&u.to_le_bytes());
         }
         b
+    }
+    #[test]
+    fn badges_come_change_and_go() {
+        let mut all = Badges::new();
+        let number = |n: u8| Some(Pixels { w: 1, h: 1, bgra: vec![n; 4] });
+        assert!(!put_badge(&mut all, 7, None), "there was none");
+        assert!(put_badge(&mut all, 7, number(1)));
+        assert!(!put_badge(&mut all, 7, number(1)), "the same one again, nothing to draw");
+        assert!(put_badge(&mut all, 7, number(2)) && all[&7].bgra[0] == 2);
+        assert!(put_badge(&mut all, 7, None) && all.is_empty());
+    }
+    #[test]
+    fn progress_grows_pauses_and_ends() {
+        let mut all = HashMap::new();
+        let mut go = |m, l| (put_progress(&mut all, 7, m, l), all.get(&7).map(|p| (p.percent, p.pace)));
+        assert_eq!(go(PACE, TBPF_INDETERMINATE.0 as isize), (false, None), "no number to show");
+        assert_eq!(go(DONE, WHOLE / 2), (true, Some((50, Pace::Going))));
+        assert_eq!(go(DONE, WHOLE / 2 + 1), (false, Some((50, Pace::Going))), "less than one per cent more");
+        assert_eq!(go(PACE, TBPF_PAUSED.0 as isize), (true, Some((50, Pace::Paused))));
+        assert_eq!(go(DONE, WHOLE * 9), (true, Some((100, Pace::Paused))));
+        assert_eq!(go(PACE, 0), (true, None));
     }
     #[test]
     fn life_of_an_icon() {

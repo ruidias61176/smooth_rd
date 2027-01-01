@@ -784,3 +784,5 @@ Windows that belong together, with their files and places. Keep them from the is
 window = okno
 windows = okna
 Save = Zapisz
+Numbers and progress on the icons = Liczby i postęp na ikonach
+Unread messages, and how far a copy is = Nieprzeczytane wiadomości i postęp kopiowania

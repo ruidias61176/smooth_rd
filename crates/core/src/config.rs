@@ -335,6 +335,8 @@ pub struct Bar {
     pub middle_click_closes: bool,
     /// The batteries of Bluetooth devices beside the clock, not only when they run low.
     pub batteries: bool,
+    /// What programs want to say on their icons: numbers, and how far they are.
+    pub badges: bool,
     /// A ring around a browser says how far it is with a download.
     pub download_ring: bool,
     pub labels: bool,
@@ -587,6 +589,7 @@ impl Default for Bar {
             joined: vec![],
             join_tight: true,
             batteries: false,
+            badges: true,
             downloads_came: false,
             all_screens: true,
             apps_on: AppsOn::Everywhere,

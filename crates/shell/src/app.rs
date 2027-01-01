@@ -379,6 +379,7 @@ impl App {
         a.refresh_apps();
         jobs::bin(&a.link);
         a.wallpaper();
+        os::badges::start(a.link.post(Msg::Numbers));
         os::wallpaper::watch(a.link.post(Msg::Scenery));
         a.power();
         let now = Instant::now();
@@ -1197,6 +1198,10 @@ impl App {
                 self.dirty |= topic::WALL;
             }
             Msg::Space(name, windows) => self.space_kept(name, windows),
+            Msg::Numbers(n) => {
+                st.numbers = n;
+                self.dirty |= topic::APPS;
+            }
             Msg::Scenery(()) => self.wallpaper(),
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
@@ -2159,6 +2164,14 @@ impl App {
                 drop(icons);
                 self.st.tray = v;
                 self.dirty |= topic::TRAY;
+            }
+            tray::Event::Badges(all) => {
+                self.st.badges = all.into_iter().map(|(w, p)| (w, Bitmap::new(p.w, p.h, p.bgra.clone()))).collect();
+                self.dirty |= topic::APPS;
+            }
+            tray::Event::Progress(all) => {
+                self.st.progress = all;
+                self.dirty |= topic::APPS;
             }
             tray::Event::Balloon { hwnd, title, body } => {
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();

@@ -7,6 +7,7 @@ pub mod aimp;
 pub mod apps;
 pub mod arrange;
 pub mod audio;
+pub mod badges;
 pub mod capture;
 pub mod clipboard;
 pub mod downloads;
