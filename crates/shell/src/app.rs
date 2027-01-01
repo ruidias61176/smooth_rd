@@ -641,7 +641,8 @@ impl App {
                 self.screen_time();
                 self.expire_clips();
                 self.remind();
-                if self.st.now.div_euclid(60) % 5 == 0 {
+                // What is on the wire changes sooner.
+                if self.st.now.div_euclid(60) % 5 == 0 || self.st.net.devices.iter().any(|d| d.charging == Some(true)) {
                     let _ = self.to.net.send(net::Cmd::Devices);
                 }
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
@@ -959,10 +960,11 @@ impl App {
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
+        let inner = crate::views::bar::inside_key(id);
         let id = &smooth_core::groups::button_of(&self.st.cfg.bar.groups, id);
         for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
             for i in [Island::Apps, Island::Files] {
-                let _ = s.with(&self.st, self.motion, Slot::Bar(i), |cx, s| s.page.poke(cx, id, p));
+                let _ = s.with(&self.st, self.motion, Slot::Bar(i), |cx, s| s.page.poke(cx, id, p).and_then(|_| s.page.poke(cx, &inner, p)));
             }
         }
     }
@@ -1172,6 +1174,12 @@ impl App {
             Msg::Name(exe, name) => {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
+            }
+            Msg::Tabs(h, v) => {
+                if st.tabs(h) != v {
+                    st.tabs.insert(h, v);
+                    self.dirty |= topic::APPS;
+                }
             }
             Msg::Recent(v) => {
                 st.recent = v;
@@ -1589,6 +1597,7 @@ impl App {
             self.dirty |= topic::APPS;
         }
         st.attention.retain(|h| owner.contains_key(h));
+        st.tabs.retain(|h, _| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.hall_closed();
         self.activated();
@@ -1808,6 +1817,7 @@ impl App {
         }
         if fresh || was {
             self.prepare(&what);
+            self.look_at_tabs(&what, monitor);
         }
         self.dirty |= topic::VIEW;
         if what != What::Switcher && !self.run.hands_off {
@@ -1824,10 +1834,19 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        self.look_at_tabs(&what, monitor);
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;
+    }
+    /// Ask the browser of a panel of windows what it has open.
+    fn look_at_tabs(&self, w: &What, monitor: isize) {
+        if let What::Windows(id) = w {
+            if self.st.cfg.bar.tabs {
+                jobs::tabs(&self.link, self.st.windows_on(id, monitor).iter().filter(|w| os::arrange::browser(&w.exe)).map(|w| w.hwnd).collect());
+            }
+        }
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
@@ -2046,6 +2065,7 @@ impl App {
         for (what, d) in news {
             let body = match (what, d.battery) {
                 (News::Low, Some(n)) => tr("{}% left: time to charge it").replace("{}", &n.to_string()),
+                (News::Full, _) => tr("Charged").into(),
                 (News::Gone, _) => tr("Disconnected").into(),
                 (_, Some(n)) => format!("{} · {n}%", tr("Connected")),
                 _ => tr("Connected").into(),

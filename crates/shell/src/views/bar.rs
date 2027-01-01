@@ -10,6 +10,7 @@ use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::folders;
 use smooth_core::i18n::{plural, tr, weekday_short};
+use smooth_core::tasks::Task;
 use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
@@ -351,7 +352,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
                 }
             });
-            let shown: Vec<_> = st.batteries().filter(|(_, b)| st.cfg.bar.batteries || *b <= 20).take(3).collect();
+            let shown: Vec<_> = st.batteries().filter(|(d, b)| st.cfg.bar.batteries || *b <= 20 || d.charging == Some(true)).take(3).collect();
             if !shown.is_empty() {
                 let all = shown.iter().map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", ");
                 chunk(f, tr("Bluetooth batteries"), all, Act::Toggle(What::Quick(Quick::Bluetooth)), &mut |f| {
@@ -360,7 +361,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                             f.gap(6.0);
                         }
                         let kind = format!("{:?}", d.kind).to_lowercase();
-                        f.add(21.0, |ui, r| ui.battery(Some(*b), &kind, r.center(21.0, 21.0)));
+                        f.add(21.0, |ui, r| ui.battery(Some(*b), &kind, d.charging == Some(true), r.center(21.0, 21.0)));
                     }
                 });
             }
@@ -582,6 +583,69 @@ pub fn button(st: &State, id: &str) -> (String, Act, Menu, Drawn) {
     (name, Act::Toggle(What::Group(g.id)), Menu::Group(g.id), draw)
 }
 
+/// The most of these there are.
+pub const MOST_INSIDE: usize = 8;
+const LINE: f32 = 13.0;
+/// How wide the part for the open apps within groups is.
+pub fn inside_width(n: usize) -> f32 {
+    if n == 0 {
+        0.0
+    } else {
+        LINE + n as f32 * SLOT
+    }
+}
+/// What its picture goes by. The button of the group has the other one.
+pub fn inside_key(id: &str) -> String {
+    format!("in:{id}")
+}
+/// The dot below an app that is open: longer for more windows, longest for the one in front.
+fn dot(st: &State, ui: &mut Ui, key: &str, t: &Task, r: Rect, file: bool) {
+    let c = ui.c;
+    let on = t.windows.contains(&st.active);
+    let w = match t.windows.len() {
+        _ if on => 16.0,
+        2.. => 9.0,
+        _ => 4.0,
+    };
+    let col = if st.alert(t) {
+        c.warn
+    } else if on {
+        c.accent
+    } else {
+        c.faint
+    };
+    ui.out.sprites.push(Sprite { key: format!("dot:{key}"), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false, file });
+}
+fn many(n: usize) -> String {
+    plural(n as u64, "window", "windows", ["okno", "okna", "okien"])
+}
+/// The open apps that are behind the buttons of groups.
+fn inside(f: &mut Flow, st: &State, ctx: Ctx) {
+    let c = f.c;
+    let all = st.inside(ctx.monitor);
+    let n = all.len().min(ctx.inside);
+    if n == 0 {
+        return;
+    }
+    f.add(LINE, |ui, r| ui.p.fill(r.center(1.2, 22.0), 0.6, c.faint.alpha(c.faint.a * 0.7)));
+    for t in &all[..n] {
+        f.add(SLOT, |ui, r| {
+            let (name, _, menu, draw) = button(st, &t.id);
+            let key = inside_key(&t.id);
+            let windows = many(st.windows_on(&t.id, ctx.monitor).len());
+            let s = ui.spot(r.center(38.0, 34.0), &format!("{name}, {windows}"), 11.0, Act::App(t.id.clone()));
+            s.alt = Act::Open(What::Menu(menu));
+            s.tip = Some(name);
+            s.pic = Some(key.clone());
+            let size = (st.cfg.bar.icon_size * 0.86).round();
+            let icon = rect(r.cx() - size / 2.0, r.cy() - size / 2.0 - 1.0, size, size);
+            let badge = st.badge(t).or_else(|| st.count(&t.id, ctx.monitor));
+            ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: true, file: false });
+            dot(st, ui, &key, t, r, false);
+        });
+    }
+}
+
 fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
@@ -617,13 +681,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 ui.p.fill(r.center(40.0, 36.0), 12.0, c.accent.alpha(0.3));
                 ui.p.stroke(r.center(40.0, 36.0), 12.0, 1.5, c.accent);
             }
-            let on = t.windows.contains(&st.active);
-            let alert = st.alert(t);
-            let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows", ["okno", "okna", "okien"])) };
+            let open = if t.windows.is_empty() { String::new() } else { format!(", {}", many(t.windows.len())) };
             let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, act);
             s.alt = Act::Open(What::Menu(menu));
             s.tip = Some(if st.gone.contains(&t.id) { format!("{name}: {}", tr("This file is not there any more")) } else { name });
-            let (badge, progress) = (st.badge(t), st.progress(t));
+            // A group has as many as its apps together, which tells nothing.
+            let single = smooth_core::groups::find(&st.cfg.bar.groups, &t.id).is_none();
+            let (badge, progress) = (st.badge(t).or_else(|| st.count(&t.id, ctx.monitor).filter(|_| single)), st.progress(t));
             s.detail = match (progress, &badge) {
                 (Some(p), _) => percent(p.percent as f32 / 100.0),
                 (_, Some(Badge::Number(n))) => n.clone(),
@@ -648,21 +712,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     ui.out.sprites.push(Sprite { key: format!("{key}:{}", t.id), r: rect(icon.x, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false, file });
                 }
             } else if !t.windows.is_empty() {
-                let w = if on {
-                    16.0
-                } else if t.windows.len() > 1 {
-                    9.0
-                } else {
-                    4.0
-                };
-                let col = if alert {
-                    c.warn
-                } else if on {
-                    c.accent
-                } else {
-                    c.faint
-                };
-                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false, file });
+                dot(st, ui, &t.id, t, r, file);
             }
         });
     }
@@ -672,6 +722,9 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
             ui.spot(r.center(36.0, 32.0), if file { tr("More files") } else { tr("More apps") }, 11.0, Act::Toggle(What::Widget(i)));
         });
+    }
+    if !file {
+        inside(f, st, ctx);
     }
     f.gap(5.0);
 }

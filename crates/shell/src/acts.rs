@@ -72,7 +72,7 @@ impl App {
             Act::Close => self.close(true),
 
             Act::App(id) if !self.st.links(&id).is_empty() => self.act(Act::Toggle(What::Links(id)), at),
-            Act::App(id) => self.app(&id, at.monitor),
+            Act::App(id) => self.app(&id, at),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.open_app(id),
             Act::Admin(id) => self.launch(id, true),
@@ -173,6 +173,13 @@ impl App {
                 if !wins::end_task(pid) {
                     self.say(tr("Windows did not allow it"), "");
                 }
+            }
+            Act::WebTab(h, n, name) => {
+                self.close(false);
+                wins::activate(h);
+                smooth_platform::util::thread("tab", move || {
+                    smooth_platform::tabs::choose(h, n, &name);
+                });
             }
             Act::Window(h) => {
                 self.close(false);
@@ -531,8 +538,22 @@ impl App {
     fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
-    /// A click on an app: start it, bring it forward, put it away, or go to its next window.
-    fn app(&mut self, id: &str, monitor: isize) {
+    /// A click on an app: start it, bring it forward or put it away. Of several windows the user chooses.
+    fn app(&mut self, id: &str, at: At) {
+        if self.windows_of(id, at.monitor).len() < 2 {
+            return self.next_window(id, at.monitor);
+        }
+        let what = What::Windows(id.into());
+        if self.is_open(&what, at.monitor) && !self.soft {
+            return self.close(true);
+        }
+        // From the panel of its group, it stays where that was.
+        let group = smooth_core::groups::button_of(&self.st.cfg.bar.groups, id);
+        let from = if matches!(at.slot, Slot::Bar(_)) { at.from } else { self.button_place(at.monitor, &group).unwrap_or(at.from) };
+        self.open(what, Some(at.monitor), Some(from));
+    }
+    /// The same without a pointer: each time the next of its windows.
+    pub fn next_window(&mut self, id: &str, monitor: isize) {
         let w = self.windows_of(id, monitor);
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| self.st.wins.iter().any(|x| x.hwnd == w[i] && x.minimized));

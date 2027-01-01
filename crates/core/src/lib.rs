@@ -2,6 +2,7 @@
 pub mod agents;
 pub mod backup;
 pub mod calc;
+pub mod charge;
 pub mod codes;
 pub mod config;
 pub mod date;
@@ -27,6 +28,7 @@ pub mod shots;
 pub mod spaces;
 pub mod stash;
 pub mod store;
+pub mod tabs;
 pub mod tasks;
 pub mod toast;
 pub mod told;

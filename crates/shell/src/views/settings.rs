@@ -389,6 +389,9 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Folders open in Smooth"), tr("In its own file window instead of Explorer"), cfg.files.own, |c| c.files.own ^= true);
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             l.toggle(tr("Numbers and progress on the icons"), tr("Unread messages, and how far a copy is"), cfg.bar.badges, |c| c.bar.badges ^= true);
+            l.toggle(tr("Open apps within groups"), tr("After a thin line, at the end of the island"), cfg.bar.inside, |c| c.bar.inside ^= true);
+            l.toggle(tr("Number of windows on the icons"), tr("When an app has more than one"), cfg.bar.counts, |c| c.bar.counts ^= true);
+            l.toggle(tr("Tabs of the browsers"), tr("Below their windows, when pointing at the icon"), cfg.bar.tabs, |c| c.bar.tabs ^= true);
             l.toggle(tr("Ring around the browser"), tr("Fills while it downloads a file; also around its group"), cfg.bar.download_ring, |c| c.bar.download_ring ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;

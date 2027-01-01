@@ -26,10 +26,11 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Weather => (400.0, 376.0),
         What::Windows(id) => {
-            let n = st.windows_on(id, ctx.monitor).len().max(1);
-            let cols = n.min(4) as f32;
+            let list = st.windows_on(id, ctx.monitor);
+            let cols = list.len().clamp(1, 4) as f32;
             let keys = if preview_player(st, id).is_some() { TRANSPORT } else { 0.0 };
-            (cols * 236.0 + 20.0, (n.div_ceil(4) as f32 * 176.0 + 20.0 + keys).min(max))
+            let rows: f32 = rows_of(st, &list, max - 20.0 - keys).iter().map(|r| r.0 + r.1 as f32 * TAB).sum();
+            (cols * 236.0 + 20.0, (rows + 20.0 + keys).min(max))
         }
         What::Group(id) => {
             let n = st.group(*id).map_or(1, |g| g.apps.len());
@@ -138,7 +139,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
-                preview(ui, w, ui.p.area(), false, None);
+                preview(ui, w, ui.p.area(), false, None, None);
             }
             return;
         }
@@ -329,6 +330,12 @@ fn tile(ui: &mut Ui, n: usize, top: f32, id: &str, moves: bool) {
     let (name, act, menu, draw) = button(st, id);
     let r = place(ui, n, top, &name, act, menu, draw, moves.then_some(id));
     let pic = rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0);
+    if let Some(b) = st.count(id, ui.ctx.monitor).filter(|_| smooth_core::groups::find(&st.cfg.bar.groups, id).is_none()) {
+        match ui.out.sprites.last_mut().filter(|s| moves && s.key == tile_key(id)) {
+            Some(s) => s.badge = Some(b),
+            None => b.draw(ui.p, b.place(pic)),
+        }
+    }
     ui.out.sprites.extend(ring_around(st, id, pic, c.accent, false, false));
     let apps = smooth_core::groups::members(&st.cfg.bar.groups, id);
     let open: Vec<_> = st.tasks.iter().filter(|t| apps.contains(&t.id) && !t.windows.is_empty()).collect();
@@ -711,6 +718,62 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
     (matches.next().is_none() && (p.can_prev || p.can_play_pause || p.can_next)).then_some(p)
 }
 
+/// A tab below its window.
+const TAB: f32 = 27.0;
+/// What tells more about a window than its title.
+const SAYS: f32 = 16.0;
+/// The rows of windows with their tabs: how high the windows are, and how many lines for tabs are below.
+fn rows_of(st: &State, list: &[&Win], room: f32) -> Vec<(f32, usize)> {
+    let high = 176.0 + if says(st, list) { SAYS } else { 0.0 };
+    let rows = list.len().div_ceil(4).max(1);
+    let high = high.min(room / rows as f32);
+    // One tab is the window.
+    let wanted = |v: &[&Win]| v.iter().map(|w| st.tabs(w.hwnd).len()).max().filter(|n| *n > 1).unwrap_or(0);
+    let most = ((room / rows as f32 - high) / TAB).max(0.0) as usize;
+    if list.is_empty() {
+        return vec![(high, 0)];
+    }
+    list.chunks(4).map(|v| (high, wanted(v).min(most))).collect()
+}
+/// Whether there is something to tell them apart by.
+fn says(st: &State, list: &[&Win]) -> bool {
+    list.len() > 1 || list.iter().any(|w| st.tabs(w.hwnd).len() > 1)
+}
+/// The line below the title of a window.
+fn about(st: &State, w: &Win) -> String {
+    let place = if w.minimized { Some(tr("Minimised")) } else { (w.hwnd == st.active).then(|| tr("In front")) };
+    let n = st.tabs(w.hwnd).len();
+    let tabs = (n > 1).then(|| plural(n as u64, "tab", "tabs", ["karta", "karty", "kart"]));
+    place.map(String::from).into_iter().chain(tabs).collect::<Vec<_>>().join(" · ")
+}
+/// The tabs of a window, one below the other. What does not fit stays in the browser.
+fn tabs(ui: &mut Ui, w: &Win, r: Rect, most: usize) {
+    let (st, c) = (ui.st, ui.c);
+    let all = st.tabs(w.hwnd);
+    let fits = if all.len() > most { most.saturating_sub(1) } else { all.len() };
+    // The one it shows is among them, however far back.
+    let on = all.iter().position(|t| t.on).unwrap_or(0);
+    let from = (on + 1).saturating_sub(fits);
+    let line = |i: usize| rect(r.x, r.y + i as f32 * TAB, r.w, TAB).inset(0.0, 1.0);
+    for (i, (n, t)) in all.iter().enumerate().skip(from).take(fits).enumerate() {
+        let r = line(i);
+        if t.on {
+            ui.p.fill(r, 9.0, c.accent.alpha(0.16));
+        }
+        let name = if t.name.is_empty() { tr("Untitled") } else { &t.name };
+        let s = ui.spot(r, name, 9.0, Act::WebTab(w.hwnd, n, t.name.clone()));
+        s.role = Role::Radio(t.on);
+        s.tip = Some(name.into());
+        ui.p.fill(rect(r.x + 10.0, r.cy() - 2.5, 5.0, 5.0), 2.5, if t.on { c.accent } else { c.faint });
+        ui.text(name, rect(r.x + 24.0, r.y, r.w - 32.0, r.h), 12.0, if t.on { 600 } else { 400 }, if t.on { c.text } else { c.dim });
+    }
+    if fits < all.len() && most > 0 {
+        let r = line(most - 1);
+        let text = tr("{} more").replace("{}", &(all.len() - fits).to_string());
+        ui.spot(r, &text, 9.0, Act::Window(w.hwnd));
+        ui.text(&text, rect(r.x + 24.0, r.y, r.w - 32.0, r.h), 12.0, 400, c.faint);
+    }
+}
 /// All windows of one app, as live pictures.
 fn app_windows(ui: &mut Ui, id: &str) {
     let (st, c) = (ui.st, ui.c);
@@ -723,27 +786,42 @@ fn app_windows(ui: &mut Ui, id: &str) {
         let toggle = if p.playing { Button::Pause } else { Button::Play };
         super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
     }
-    let rows = list.len().div_ceil(4).max(1);
-    let step = ((area.h - 20.0) / rows as f32).min(176.0);
-    for (n, w) in list.iter().enumerate() {
-        let r = rect(13.0 + (n % 4) as f32 * 236.0, 13.0 + (n / 4) as f32 * step, PREVIEW.0, step - 6.0);
-        let on = w.hwnd == st.active;
-        if on {
-            ui.p.fill(r, 15.0, c.accent.alpha(0.18));
+    let more = says(st, &list);
+    let mut y = 13.0;
+    for (v, (high, below)) in list.chunks(4).zip(rows_of(st, &list, area.h - 20.0)) {
+        for (n, w) in v.iter().enumerate() {
+            let r = rect(13.0 + n as f32 * 236.0, y, PREVIEW.0, high - 6.0);
+            let on = w.hwnd == st.active;
+            if on {
+                ui.p.fill(r, 15.0, c.accent.alpha(0.18));
+            }
+            let about = more.then(|| about(st, w));
+            let s = ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd));
+            s.role = Role::Radio(on);
+            s.detail = about.clone().unwrap_or_default();
+            preview(ui, w, r, true, player, about.as_deref());
+            if st.tabs(w.hwnd).len() > 1 {
+                tabs(ui, w, rect(r.x, r.bottom() + 2.0, r.w, below as f32 * TAB), below);
+            }
         }
-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
-        preview(ui, w, r, true, player);
+        y += high + below as f32 * TAB;
     }
 }
 /// The name of a window and what it looks like now. `closes`: with a button for that.
-fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
+fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>, about: Option<&str>) {
     let mut h = rect(r.x + 10.0, r.y + 4.0, r.w - 14.0, 28.0);
     let x = h.cut_right(26.0);
     if closes {
         ui.icon_button(x.center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd));
     }
     ui.text(&w.title, h, 12.0, 400, ui.c.text);
-    let shot = rect(r.x + 8.0, r.y + 34.0, r.w - 16.0, r.h - 42.0);
+    let down = if let Some(t) = about {
+        ui.text(t, rect(r.x + 10.0, r.y + 28.0, r.w - 20.0, 14.0), 11.0, 400, ui.c.dim);
+        SAYS
+    } else {
+        0.0
+    };
+    let shot = rect(r.x + 8.0, r.y + 34.0 + down, r.w - 16.0, r.h - 42.0 - down);
     if shot.h <= 0.0 {
         return;
     }
@@ -854,7 +932,7 @@ mod tests {
     #[test]
     fn preview_reserves_one_row_per_app_and_respects_screen_height() {
         let mut st = example();
-        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, files: 0 };
+        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, files: 0, inside: 0 };
         let what = What::Windows("Player".into());
         let height = size(&st, ctx, &what).1;
         st.cfg.home.media = false;
@@ -862,6 +940,27 @@ mod tests {
         st.cfg.home.media = true;
         ctx.h = 300.0;
         assert_eq!(size(&st, ctx, &what).1, 210.0);
+    }
+    #[test]
+    fn tabs_go_below_their_windows() {
+        use smooth_core::tabs::Tab;
+        let mut st = example();
+        st.cfg.home.media = false;
+        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, files: 0, inside: 0 };
+        let what = What::Windows("Player".into());
+        let alone = size(&st, ctx, &what).1;
+        let tab = |n: usize| Tab { name: format!("Page {n}"), on: n == 0 };
+        st.tabs.insert(1, vec![tab(0)]);
+        assert_eq!(size(&st, ctx, &what).1, alone, "one tab is the window");
+        st.tabs.insert(1, (0..3).map(tab).collect());
+        assert_eq!(size(&st, ctx, &what).1, alone + SAYS + 3.0 * TAB);
+        st.tabs.insert(1, (0..200).map(tab).collect());
+        assert!(size(&st, ctx, &what).1 <= 678.0);
+        ctx.h = 300.0;
+        assert_eq!(size(&st, ctx, &what).1, 210.0);
+        st.cfg.bar.tabs = false;
+        ctx.h = 768.0;
+        assert_eq!(size(&st, ctx, &what).1, alone);
     }
     /// `SMOOTH_DRAW=folder` keeps the pictures.
     #[test]
@@ -880,7 +979,7 @@ mod tests {
         assert!(matches!(button(&st, &pin).1, Act::Toggle(What::Links(p)) if p == pin));
 
         let Ok(studio) = smooth_compose::Studio::new() else { return };
-        let ctx = Ctx { apps: 0, files: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 0, files: 0, inside: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         for (name, w) in [("links", What::Links(pin.clone())), ("choose", What::Choose(pin.clone()))] {
             let (sw, sh) = size(&st, ctx, &w);
             let mut spots = 0;

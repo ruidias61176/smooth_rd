@@ -339,6 +339,12 @@ pub struct Bar {
     pub batteries: bool,
     /// What programs want to say on their icons: numbers, and how far they are.
     pub badges: bool,
+    /// The open apps within groups have a place of their own at the end of the island.
+    pub inside: bool,
+    /// How many windows an app has, on its icon.
+    pub counts: bool,
+    /// What the browsers have open, below their windows.
+    pub tabs: bool,
     /// A ring around a browser says how far it is with a download.
     pub download_ring: bool,
     pub labels: bool,
@@ -592,6 +598,9 @@ impl Default for Bar {
             join_tight: true,
             batteries: false,
             badges: true,
+            inside: true,
+            counts: true,
+            tabs: true,
             downloads_came: false,
             all_screens: true,
             apps_on: AppsOn::Everywhere,

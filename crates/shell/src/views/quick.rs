@@ -46,7 +46,7 @@ fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
 fn brightness_never_controls_a_different_screen() {
     let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
     let mut st = State::new(Default::default(), look);
-    let ctx = Ctx { apps: 10, files: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+    let ctx = Ctx { apps: 10, files: 0, inside: 0, monitor: 1, w: 1920.0, h: 1080.0 };
     st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
     assert!(brightness(&st, ctx).is_none());
     st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
@@ -407,13 +407,23 @@ pub fn body(ui: &mut Ui, q: Quick) {
             for d in &st.net.devices {
                 let mut r = a.cut_top(48.0).inset(12.0, 2.0);
                 let b = r.cut_left(28.0).center(28.0, 28.0);
-                ui.battery(d.battery.filter(|_| d.connected), &format!("{:?}", d.kind).to_lowercase(), b);
+                ui.battery(d.battery.filter(|_| d.connected), &format!("{:?}", d.kind).to_lowercase(), d.connected && d.charging == Some(true), b);
                 r.cut_left(10.0);
                 if let Some(b) = d.battery {
                     ui.right(&format!("{b}%"), r.cut_right(44.0), 12.5, 600, c.dim);
                 }
                 ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
+                ui.text(
+                    match (d.connected, d.charging) {
+                        (true, Some(true)) => tr("Charging"),
+                        (true, _) => tr("Connected"),
+                        _ => tr("Paired"),
+                    },
+                    rect(r.x, r.y + 22.0, r.w, 16.0),
+                    11.5,
+                    400,
+                    c.dim,
+                );
             }
         }
         Quick::Sound => {
@@ -476,7 +486,7 @@ mod tests {
     fn mixer_keeps_volume_and_tray_in_place() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
         let mut st = State::new(Default::default(), look);
-        let ctx = Ctx { apps: 10, files: 0, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 10, files: 0, inside: 0, monitor: 1, w: 1920.0, h: 1080.0 };
         let closed = size(&st, ctx, Quick::Main);
         st.mixer = true;
         assert_eq!(size(&st, ctx, Quick::Main), closed);

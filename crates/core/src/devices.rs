@@ -1,5 +1,5 @@
 //! Batteries of what is connected by Bluetooth: what they are, and when they are worth a word.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -34,6 +34,8 @@ pub struct Device {
     pub connected: bool,
     /// 0–100, for those that say.
     pub battery: Option<u8>,
+    /// `None`: nobody knows.
+    pub charging: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,11 +43,15 @@ pub enum News {
     Connected,
     Gone,
     Low,
+    /// Charged to the brim, and still on the wire.
+    Full,
 }
 
 const STEPS: [u8; 3] = [20, 10, 5];
 /// From here on it was charged, and may be told of again.
 const CHARGED: u8 = 30;
+/// And from here down it was used.
+const USED: u8 = 95;
 
 /// What has been said already.
 #[derive(Default)]
@@ -53,6 +59,8 @@ pub struct Watch {
     before: Option<Vec<Device>>,
     /// The step each of them was last told of.
     told: HashMap<String, u8>,
+    /// Those that were said to be full, until they are used again.
+    full: HashSet<String>,
 }
 impl Watch {
     /// What is new about them. Mice and keyboards fall asleep and come back all day, so only their batteries count.
@@ -66,6 +74,16 @@ impl Watch {
             let Some(level) = d.battery.filter(|_| d.connected) else { continue };
             if level >= CHARGED {
                 self.told.remove(&d.name);
+            }
+            if level < USED {
+                self.full.remove(&d.name);
+            }
+            if d.charging == Some(true) {
+                // What is on the wire does not have to be told that it is low. Before the first look nobody saw it fill.
+                if level == 100 && self.full.insert(d.name.clone()) && self.before.is_some() {
+                    out.push((News::Full, d.clone()));
+                }
+                continue;
             }
             let step = STEPS.into_iter().filter(|s| level <= *s).min();
             if let Some(s) = step.filter(|s| self.told.get(&d.name).is_none_or(|t| s < t)) {
@@ -99,7 +117,16 @@ pub fn own_step(level: u8, plugged: bool, told: &mut Option<u8>) -> bool {
 mod tests {
     use super::*;
     fn dev(name: &str, connected: bool, battery: Option<u8>) -> Device {
-        Device { name: name.into(), kind: kind(&[], name), connected, battery }
+        Device { name: name.into(), kind: kind(&[], name), connected, battery, charging: None }
+    }
+    #[test]
+    fn full_is_said_once() {
+        let mut w = Watch::default();
+        let mut at = |n, on| w.look(&[Device { charging: Some(on), ..dev("MX Keys", true, Some(n)) }]).iter().map(|x| x.0).collect::<Vec<_>>();
+        assert!(at(15, true).is_empty(), "low, but on the wire");
+        assert_eq!((at(100, true), at(100, true)), (vec![News::Full], vec![]));
+        assert_eq!((at(98, false), at(100, true)), (vec![], vec![]), "a moment without the wire");
+        assert_eq!((at(60, false), at(100, true)), (vec![], vec![News::Full]));
     }
     #[test]
     fn what_they_are() {

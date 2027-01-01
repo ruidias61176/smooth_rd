@@ -3,6 +3,22 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.8
+
+### Novo
+
+- **Aplicações abertas dentro dos grupos**: no fim da ilha das aplicações, depois de uma linha fina, aparecem só as que estão abertas e vivem dentro de um grupo. Sem nenhuma aberta, não ocupa espaço.
+- **Número de janelas** no ícone, quando uma aplicação tem mais do que uma. Também dentro dos grupos.
+- **Separadores dos browsers**: por baixo de cada janela aparece a lista dos separadores dela, e um clique vai direto ao que queres. Se o browser não os mostrar, ficam só as janelas.
+- **Dispositivos Bluetooth a carregar**: um raio verde junto à bateria, e um aviso aos 100%. Ratos e teclados Logitech dizem-no eles próprios; nos que não sabem dizer, o Smooth percebe pela percentagem a subir, e por isso demora mais.
+
+### Melhorado
+
+- Um clique numa aplicação com **várias janelas** abre a lista para escolheres, em vez de adivinhar. Com uma só, vai direto a ela, como antes. Com o teclado, continua a passar de janela em janela.
+- A lista das janelas diz qual está à frente e quais estão minimizadas.
+
+Cada uma destas novidades pode ser desligada em Definições → Barra → Aplicações, menos a dos dispositivos.
+
 ## 0.6.7
 
 ### Novo

@@ -1184,7 +1184,8 @@ impl App {
                             let from = self.button_place(at.monitor, &id).unwrap_or(at.from);
                             self.act(Act::Toggle(What::Group(g)), At { from, ..at })
                         }
-                        None => self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at),
+                        None if new || !self.st.links(&id).is_empty() => self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at),
+                        None => self.next_window(&id, at.monitor),
                     }
                 }
             }

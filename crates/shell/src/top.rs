@@ -126,6 +126,9 @@ impl App {
         (self.st.high.called, self.st.high.monitor, self.st.high.hold) = (true, monitor, Some(Instant::now() + LOOK));
         self.dirty |= topic::TOP;
         self.after(Tick::Top, 150);
+        if self.st.cfg.top.batteries {
+            let _ = self.to.net.send(smooth_platform::net::Cmd::Glance);
+        }
     }
 
     /// Something is dragged at this point of screen `n`, or no longer over it. Says whether it is for the tray.

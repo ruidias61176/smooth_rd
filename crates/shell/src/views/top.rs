@@ -238,8 +238,9 @@ fn batteries(ui: &mut Ui, a: Rect) {
     let w = a.w / all.len().max(1) as f32;
     for (i, (d, b)) in all.into_iter().enumerate() {
         let r = rect(a.x + i as f32 * w, a.y, w, a.h).inset(3.0, 1.0);
-        ui.spot(r, &format!("{} {b}%", d.name), 12.0, Act::Open(What::Quick(Quick::Bluetooth))).tip = Some(d.name.clone());
-        ui.battery(Some(b), &format!("{:?}", d.kind).to_lowercase(), rect(r.x + 5.0, r.cy() - 14.0, 28.0, 28.0));
+        ui.spot(r, &format!("{} {b}%{}", d.name, if d.charging == Some(true) { format!(", {}", tr("Charging")) } else { String::new() }), 12.0, Act::Open(What::Quick(Quick::Bluetooth))).tip =
+            Some(if d.charging == Some(true) { format!("{} · {}", d.name, tr("Charging")) } else { d.name.clone() });
+        ui.battery(Some(b), &format!("{:?}", d.kind).to_lowercase(), d.charging == Some(true), rect(r.x + 5.0, r.cy() - 14.0, 28.0, 28.0));
         let t = rect(r.x + 41.0, r.y, r.w - 45.0, r.h);
         ui.text(&format!("{b}%"), rect(t.x, t.y + 2.0, t.w, 18.0), 13.0, 600, if b <= 20 { charge_color(&c, b) } else { c.text });
         ui.text(&d.name, rect(t.x, t.y + 19.0, t.w, 15.0), 11.0, 400, c.dim);

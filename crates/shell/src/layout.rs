@@ -58,6 +58,7 @@ pub fn spots(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     // More than these are behind a button.
     ctx.files = st.buttons_on(Island::Files, ctx.monitor).len().min(bar::MOST_FILES);
+    ctx.inside = st.inside(ctx.monitor).len().min(bar::MOST_INSIDE);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 }, near: st.cfg.bar.joined.contains(i) }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| !matches!(i.kind, Island::Tray | Island::Downloads) || i.w > 0.0);
@@ -65,7 +66,7 @@ pub fn spots(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32
     let n = st.tasks_on(ctx.monitor).len();
     loop {
         // The apps have no width yet, so this is what the others need.
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - length(&items, GAP));
+        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - length(&items, GAP) - bar::inside_width(ctx.inside));
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;
@@ -78,6 +79,11 @@ pub fn spots(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
         let Some(out) = items.iter().filter(|i| !i.kind.fixed() && i.kind != Island::Files).max_by_key(|i| far(i)).map(|i| i.kind) else {
+            // Then those within groups, which have their place there too.
+            if ctx.inside > 0 {
+                ctx.inside -= 1;
+                continue;
+            }
             // Then the files move together.
             let Some(files) = items.iter_mut().find(|i| i.kind == Island::Files).filter(|_| ctx.files > 0) else { break };
             ctx.files -= 1;
@@ -152,7 +158,7 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None };
-        (Ctx { apps: 0, files: 0, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, files: 0, inside: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()

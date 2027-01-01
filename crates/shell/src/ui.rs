@@ -138,12 +138,15 @@ pub enum Badge {
     Picture(Rc<Bitmap>),
     /// To be painted by us; empty for a plain dot.
     Number(String),
+    /// How many windows it has.
+    Windows(usize),
 }
 impl PartialEq for Badge {
     fn eq(&self, o: &Self) -> bool {
         match (self, o) {
             (Badge::Picture(a), Badge::Picture(b)) => Rc::ptr_eq(a, b),
             (Badge::Number(a), Badge::Number(b)) => a == b,
+            (Badge::Windows(a), Badge::Windows(b)) => a == b,
             _ => false,
         }
     }
@@ -157,12 +160,19 @@ impl Badge {
             Badge::Number(t) if t.is_empty() => (n * 0.65, n * 0.65),
             Badge::Number(t) => (n * [1.0, 1.0, 1.25, 1.6][t.len().min(3)], n),
             Badge::Picture(_) => (n, n),
+            Badge::Windows(_) => (n * 0.84, n * 0.84),
         };
         rect((icon.right() + icon.w * 0.2 - w).round(), (icon.y - icon.w * 0.16).round(), w.round(), h.round())
     }
     pub fn draw(&self, p: &Painter, r: Rect) {
         match self {
             Badge::Picture(b) => p.image_fit(b, r, 1.0),
+            // Quieter than what asks for attention.
+            Badge::Windows(n) => {
+                p.fill(r, r.h * 0.34, COUNT);
+                p.stroke(r, r.h * 0.34, 1.0, Color::WHITE.alpha(0.3));
+                p.text(&if *n > 9 { "9+".into() } else { n.to_string() }, r, Ui::style(r.h * if *n > 9 { 0.56 } else { 0.72 }, 700, Color::WHITE, Align::Center));
+            }
             Badge::Number(t) => {
                 p.fill(r, r.h / 2.0, BADGE);
                 p.text(t, r, Ui::style(r.h * 0.68, 700, Color::WHITE, Align::Center));
@@ -170,6 +180,7 @@ impl Badge {
         }
     }
 }
+const COUNT: Color = smooth_core::color::rgb(0x3a4150);
 /// The red that programs use for theirs, dark enough for white letters.
 const BADGE: Color = smooth_core::color::rgb(0xd92d3a);
 
@@ -254,6 +265,8 @@ pub struct Ctx {
     pub apps: usize,
     /// And how many of files.
     pub files: usize,
+    /// And how many of the open ones within groups.
+    pub inside: usize,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,
@@ -438,7 +451,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn sender(&self, n: &smooth_platform::notify::Note, r: Rect) {
         if let Some(own) = n.aumid.strip_prefix(crate::app::OWN) {
             return match own.strip_prefix("battery:").and_then(|b| b.split_once(':')) {
-                Some((level, kind)) => self.battery(level.parse().ok(), kind, r),
+                Some((level, kind)) => self.battery(level.parse().ok(), kind, false, r),
                 None => match self.st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(own)) {
                     Some(a) => self.picture(&IconRef::App(a.id.clone()), r),
                     None => self.p.icon(g::BOLT, r, r.h * 0.56, self.c.accent),
@@ -458,7 +471,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
     }
     /// What a device is, in a ring that says how full it is.
-    pub fn battery(&self, level: Option<u8>, kind: &str, r: Rect) {
+    /// `charging`: with a bolt in the corner.
+    pub fn battery(&self, level: Option<u8>, kind: &str, charging: bool, r: Rect) {
         let sign = match kind {
             "sound" => g::HEADPHONES,
             "mouse" => g::MOUSE,
@@ -471,6 +485,12 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.p.ring(r.cx(), r.cy(), (r.h - line) / 2.0, line, b as f32 / 100.0, charge_color(&self.c, b), self.c.track);
         }
         self.p.icon(sign, r, r.h * if level.is_some() { 0.44 } else { 0.56 }, self.c.text);
+        if charging {
+            let s = (r.h * 0.46).max(10.0);
+            let b = rect(r.right() - s * 0.8, r.bottom() - s * 0.8, s, s);
+            self.p.fill(b, s / 2.0, self.c.good);
+            self.p.icon(g::BOLT, b, s * 0.74, smooth_core::color::rgb(0x10241a));
+        }
     }
     pub fn empty(&self, r: Rect, glyph: char, title: &str, sub: &str) {
         let a = r.center(r.w - 40.0, 78.0);

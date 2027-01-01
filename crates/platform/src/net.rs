@@ -11,6 +11,8 @@ use windows::Networking::Connectivity::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::WiFi::*;
 
+use smooth_core::charge::Rising;
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Wifi {
     pub ssid: String,
@@ -48,6 +50,8 @@ pub enum Cmd {
     Scan,
     /// Only for devices, and their batteries.
     Devices,
+    /// The same, unless it was done a moment ago.
+    Glance,
     WifiPower(bool),
     BluetoothPower(bool),
     Connect(String, Option<String>),
@@ -192,11 +196,12 @@ fn profile(ssid: &str, password: &str) -> String {
     format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security>{security}</security></MSM></WLANProfile>")
 }
 
-fn paired() -> Vec<Bluetooth> {
+/// `rising`: what is known from before about those that cannot say whether they are charged.
+fn paired(rising: &mut Rising) -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
     const WHAT: &HSTRING = h!("System.Devices.Aep.Category");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
-    let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
+    let ask = |selector: Result<HSTRING>| -> Result<Vec<(Bluetooth, String)>> {
         let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), WHAT.clone()].into();
         let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
         Ok(all
@@ -210,12 +215,17 @@ fn paired() -> Vec<Bluetooth> {
                 }
                 let says: Vec<String> = says.iter().map(|s| s.to_string()).collect();
                 let name = d.Name().ok()?.to_string();
-                Some(Bluetooth { kind: smooth_core::devices::kind(&says, &name), name, connected: on, battery: None })
+                let id = d.Id().map(|i| i.to_string()).unwrap_or_default();
+                Some((Bluetooth { kind: smooth_core::devices::kind(&says, &name), name, connected: on, ..Default::default() }, id))
             })
             .collect())
     };
-    let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default();
-    for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
+    let mut out: Vec<Bluetooth> = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default().into_iter().map(|d| d.0).collect();
+    let mut ids = vec![];
+    for (d, id) in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
+        if d.connected {
+            ids.push((d.name.clone(), id));
+        }
         match out.iter_mut().find(|o| o.name == d.name) {
             Some(o) => {
                 o.connected |= d.connected;
@@ -245,9 +255,37 @@ fn paired() -> Vec<Bluetooth> {
             }
         }
     }
+    charged(&mut out, &ids, rising);
     out.retain(|d| !d.name.is_empty());
     out.sort_by_key(|d| (!d.connected, d.name.to_lowercase()));
     out
+}
+
+/// Which of them are being charged: as Bluetooth has it, as Logitech has it, or because the level goes up.
+fn charged(all: &mut [Bluetooth], ids: &[(String, String)], rising: &mut Rising) {
+    use smooth_core::charge::same;
+    if !all.iter().any(|d| d.connected && d.battery.is_some()) {
+        return;
+    }
+    for (name, id) in ids {
+        if let Some(d) = all.iter_mut().find(|d| d.name == *name && d.battery.is_some()) {
+            d.charging = crate::charge::official(id);
+        }
+    }
+    for (name, p) in crate::charge::logitech() {
+        let kind = smooth_core::devices::kind(&[], &name);
+        let on = |d: &Bluetooth| d.connected && d.battery.is_some();
+        // The names differ now and then. One keyboard is still that keyboard.
+        let alone = all.iter().filter(|d| on(d) && d.kind == kind).count() == 1;
+        let at = all.iter().position(|d| on(d) && same(&name, &d.name)).or_else(|| all.iter().position(|d| on(d) && d.kind == kind).filter(|_| alone));
+        if let Some(d) = at.map(|i| &mut all[i]) {
+            d.charging = Some(p.charging);
+            if p.full {
+                d.battery = Some(100);
+            }
+        }
+    }
+    rising.look(all, crate::util::now());
 }
 
 /// A look at the devices is on its way.
@@ -309,10 +347,18 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         let _watchers = watchers(&own);
         let mut net = Net::default();
         let mut last = None;
+        let (mut rising, mut looked) = (Rising::default(), None::<std::time::Instant>);
         later(&own, 3000, Cmd::Devices);
         let mut cmd = Cmd::Refresh;
         loop {
-            let (scan, devices) = (matches!(cmd, Cmd::Scan), matches!(cmd, Cmd::Devices));
+            let (scan, devices) = (matches!(cmd, Cmd::Scan), matches!(cmd, Cmd::Devices | Cmd::Glance));
+            if matches!(cmd, Cmd::Glance) && looked.is_some_and(|t| t.elapsed() < Duration::from_secs(20)) {
+                match rx.recv() {
+                    Ok(c) => cmd = c,
+                    Err(_) => break,
+                }
+                continue;
+            }
             if devices {
                 DUE.store(false, Relaxed);
             }
@@ -361,7 +407,8 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 }
             }
             if scan || devices {
-                net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
+                net.devices = if net.bluetooth == Some(true) { paired(&mut rising) } else { vec![] };
+                looked = Some(std::time::Instant::now());
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());

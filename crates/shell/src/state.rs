@@ -184,6 +184,8 @@ pub enum Act {
     Close,
     App(String),
     Windows(String),
+    /// A tab of a browser: its window, its place and its name.
+    WebTab(isize, usize, String),
     Launch(String),
     Admin(String),
     NewWindow(String),
@@ -603,6 +605,8 @@ pub struct State {
     pub badges: HashMap<isize, Rc<Bitmap>>,
     pub progress: HashMap<isize, os::tray::Progress>,
     pub numbers: os::badges::Numbers,
+    /// The tabs of browsers, by window, when they were last looked at.
+    pub tabs: HashMap<isize, Vec<smooth_core::tabs::Tab>>,
     /// The words of what is playing; empty when nobody knows them.
     pub lyrics: Option<std::sync::Arc<[smooth_core::lyrics::Line]>>,
     pub spaces: Vec<smooth_core::spaces::Space>,
@@ -712,6 +716,7 @@ impl State {
             badges: Default::default(),
             progress: Default::default(),
             numbers: Default::default(),
+            tabs: HashMap::new(),
             lyrics: None,
             spaces: vec![],
             space_sure: None,
@@ -877,6 +882,28 @@ impl State {
         let apart = self.files_apart();
         let file = |t: &Task| apart && groups::is_file(&self.cfg.bar.groups, &self.cfg.bar.files, &t.id);
         self.all_on(monitor).into_iter().filter(|t| file(t) == (i == Island::Files)).collect()
+    }
+    /// The open apps that are behind the buttons of groups, in the order of these.
+    pub fn inside(&self, monitor: isize) -> Vec<Task> {
+        if !self.cfg.bar.inside {
+            return vec![];
+        }
+        let own = self.own_only(monitor);
+        let here = |h: &isize| !own || monitor == self.main || self.wins.iter().any(|w| w.hwnd == *h && w.monitor == monitor);
+        let mut out = vec![];
+        for g in self.buttons_on(Island::Apps, monitor).iter().filter_map(|t| groups::find(&self.cfg.bar.groups, &t.id)) {
+            out.extend(g.apps.iter().filter_map(|a| self.tasks.iter().find(|t| t.id == *a && t.windows.iter().any(here))).cloned());
+        }
+        out
+    }
+    /// How many windows an app has, when one cannot know from its icon.
+    pub fn count(&self, id: &str, monitor: isize) -> Option<crate::ui::Badge> {
+        let n = self.windows_on(id, monitor).len();
+        (self.cfg.bar.counts && n > 1).then_some(crate::ui::Badge::Windows(n))
+    }
+    /// The tabs of a window of a browser, as far as it tells of them.
+    pub fn tabs(&self, h: isize) -> &[smooth_core::tabs::Tab] {
+        self.tabs.get(&h).filter(|_| self.cfg.bar.tabs).map_or(&[], |t| t)
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
@@ -1048,6 +1075,23 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn what_is_open_within_groups() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
+        st.main = 1;
+        for (hwnd, id) in [(10, "fox"), (11, "fox"), (12, "alone"), (13, "mail")] {
+            st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor: 1 });
+            st.owner.insert(hwnd, id.into());
+        }
+        let task = |id: &str, windows: &[isize]| Task { id: id.into(), windows: windows.to_vec(), pinned: true };
+        st.tasks = vec![task("edge", &[]), task("fox", &[10, 11]), task("alone", &[12]), task("mail", &[13])];
+        assert!(st.inside(1).is_empty(), "no groups");
+        st.cfg.bar.groups = vec![Group { id: 1, name: "Web".into(), apps: vec!["edge".into(), "fox".into()] }, Group { id: 2, name: String::new(), apps: vec!["mail".into()] }];
+        assert_eq!(st.inside(1).iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["fox", "mail"]);
+        assert!(matches!(st.count("fox", 1), Some(crate::ui::Badge::Windows(2))) && st.count("mail", 1).is_none());
+        st.cfg.bar.inside = false;
+        assert!(st.inside(1).is_empty());
     }
     #[test]
     fn a_ring_around_the_browser_or_its_group() {

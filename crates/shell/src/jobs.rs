@@ -69,6 +69,8 @@ pub enum Msg {
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
+    /// The tabs of a window of a browser.
+    Tabs(isize, Vec<smooth_core::tabs::Tab>),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
@@ -423,6 +425,25 @@ pub fn check_pins(link: &Link, pins: Vec<String>) {
         let kept = pins.into_iter().filter_map(|p| crate::shortcuts::keep(&p).map(|k| (p, k))).collect();
         link.send(Msg::Checked(gone, kept));
     });
+}
+/// Look at the tabs of these windows. A browser that does not answer holds up nobody but itself.
+pub fn tabs(link: &Link, windows: Vec<isize>) {
+    static ASKED: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(vec![]);
+    for h in windows {
+        {
+            let mut asked = ASKED.lock().unwrap();
+            if asked.contains(&h) {
+                continue;
+            }
+            asked.push(h);
+        }
+        let link = link.clone();
+        thread("tabs", move || {
+            let v = os::tabs::read(h);
+            ASKED.lock().unwrap().retain(|a| *a != h);
+            link.send(Msg::Tabs(h, v));
+        });
+    }
 }
 pub fn recent(link: &Link) {
     let link = link.clone();
