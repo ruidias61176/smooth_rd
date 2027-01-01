@@ -103,6 +103,8 @@ pub struct Glass {
     visible: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
+    /// Other glass is behind what is on this one, which cannot be seen itself.
+    plain: Cell<bool>,
     calling: Cell<bool>,
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
@@ -180,6 +182,7 @@ impl Glass {
             visible: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
+            plain: Cell::new(false),
             calling: Cell::new(false),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
@@ -382,6 +385,20 @@ impl Glass {
             return Ok(());
         }
         go(&self.root, h!("Offset.Y"), None, dy, on, Duration::ZERO)
+    }
+    /// Only what is on it, or the glass as well again.
+    pub fn plain(&self, on: bool, time: Duration) -> Result<()> {
+        if self.plain.replace(on) == on {
+            return Ok(());
+        }
+        let to = if on { 0.0 } else { 1.0 };
+        for v in [&self.backdrop, &self.tint, &self.shadow] {
+            fade(v, None, to, time, Duration::ZERO)?;
+        }
+        fade(&self.rim, None, to, time, Duration::ZERO)
+    }
+    pub fn is_plain(&self) -> bool {
+        self.plain.get()
     }
     /// The point that stays while the glass grows, for expressions about it.
     pub(crate) fn rest(&self, v: &Visual) -> Result<()> {

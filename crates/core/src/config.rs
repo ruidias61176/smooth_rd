@@ -191,10 +191,12 @@ pub struct TopCfg {
     pub notes: bool,
     /// Files can be put down there.
     pub files: bool,
+    /// Everything that is known of the song.
+    pub more: bool,
 }
 impl Default for TopCfg {
     fn default() -> Self {
-        Self { on: true, music: true, stay: false, notes: true, files: true }
+        Self { on: true, music: true, stay: false, notes: true, files: true, more: false }
     }
 }
 
@@ -280,6 +282,10 @@ pub struct Look {
 pub struct Bar {
     pub edge: Edge,
     pub order: Vec<Island>,
+    /// These are one with the island before them.
+    pub joined: Vec<Island>,
+    /// All of them become one when there is no room for every island.
+    pub join_tight: bool,
     /// The island for downloads was put on the bar once. Whoever takes it off does not get it again.
     pub downloads_came: bool,
     pub all_screens: bool,
@@ -418,6 +424,8 @@ pub struct Feeds {
 #[serde(default)]
 pub struct Desk {
     pub on: bool,
+    /// The name of the screen it is on; empty or unknown for the main one.
+    pub screen: String,
     /// Where it is between the edges of the screen, 0–1.
     pub x: f32,
     pub y: f32,
@@ -437,6 +445,7 @@ impl Default for Desk {
     fn default() -> Self {
         Self {
             on: false,
+            screen: String::new(),
             x: 0.97,
             y: 0.06,
             size: DeskSize::Medium,
@@ -533,6 +542,8 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            joined: vec![],
+            join_tight: true,
             downloads_came: false,
             all_screens: true,
             apps_on: AppsOn::Everywhere,

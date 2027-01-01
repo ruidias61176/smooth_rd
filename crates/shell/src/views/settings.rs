@@ -350,6 +350,18 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
+            l.section(tr("Islands that are one"));
+            l.note(tr("Joined islands share one background and take less room."));
+            l.toggle(tr("Join all when room is short"), tr("On small screens, instead of leaving some of them out"), cfg.bar.join_tight, |c| c.bar.join_tight ^= true);
+            let order: Vec<Island> = cfg.bar.order.clone();
+            let all = order.iter().skip(1).all(|i| cfg.bar.joined.contains(i));
+            l.switch(tr("All in one"), "", all, Act::Set(Rc::new(move |c| c.bar.joined = if all { vec![] } else { c.bar.order.iter().skip(1).copied().collect() })));
+            for w in order.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let on = cfg.bar.joined.contains(&b);
+                let name = format!("{} + {}", island_name(a), island_name(b));
+                l.switch(&name, "", on, Act::Set(Rc::new(move |c| if on { c.bar.joined.retain(|x| *x != b) } else { c.bar.joined.push(b) })));
+            }
             l.section(tr("Island at the top"));
             let t = &cfg.top;
             if cfg.bar.edge == Edge::Top {
@@ -396,7 +408,7 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
         Page::Desk => {
-            l.note(tr("A clock behind all windows, with your next events and what is to do. Drag it where you want it."));
+            l.note(tr("A clock behind all windows, with your next events and what is to do. Drag it where you want it, to another screen too."));
             l.toggle(tr("Show it"), "", cfg.desk.on, |c| c.desk.on ^= true);
             l.section(tr("What is on it"));
             l.toggle(tr("Clock"), "", cfg.desk.clock, |c| c.desk.clock ^= true);

@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, length, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -13,24 +13,67 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
+/// The place of an island. `near`: it is one with the island before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub island: Island,
+    pub rect: Rect,
+    pub near: bool,
+}
+/// Islands that are one, and the glass they have in common. `apart`: those that are on their own for now.
+pub fn hulls(places: &[Spot], bottom: bool, apart: impl Fn(Island) -> bool) -> Vec<(Vec<Island>, Rect)> {
+    let mut out: Vec<(Vec<Island>, Rect)> = vec![];
+    let mut open = false;
+    for p in places {
+        if apart(p.island) {
+            open = false;
+            continue;
+        }
+        // What the pill has to say may be higher than the rest. It stands on top of it then.
+        let rest = if p.island == Island::Pill { bar::PILL_H } else { bar::H };
+        let r = rect(p.rect.x, if bottom { p.rect.bottom() - rest } else { p.rect.y }, p.rect.w, rest);
+        match out.last_mut().filter(|_| open && p.near) {
+            Some((v, all)) => {
+                v.push(p.island);
+                let (y, bottom) = (all.y.min(r.y), all.bottom().max(r.bottom()));
+                *all = rect(all.x, y, r.right() - all.x, bottom - y);
+            }
+            None => out.push((vec![p.island], r)),
+        }
+        open = true;
+    }
+    out.retain(|h| h.0.len() > 1);
+    out
+}
+
+/// Where the islands are, for whoever does not care which of them are one.
+pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+    spots(st, sh, ctx, grown).into_iter().map(|s| (s.island, s.rect)).collect()
+}
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
-pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+pub fn spots(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<Spot> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     // More than these are behind a button.
     ctx.files = st.buttons_on(Island::Files, ctx.monitor).len().min(bar::MOST_FILES);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 }, near: st.cfg.bar.joined.contains(i) }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| !matches!(i.kind, Island::Tray | Island::Downloads) || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
-        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
+        // The apps have no width yet, so this is what the others need.
+        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - length(&items, GAP));
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
         if ctx.apps >= n.min(4) && room >= least {
             break;
+        }
+        // One island takes less room than several, so nobody has to go.
+        if st.cfg.bar.join_tight && items.iter().any(|i| !i.near) {
+            items.iter_mut().for_each(|i| i.near = true);
+            continue;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
@@ -67,7 +110,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             _ => bar::H,
         };
         // Panels grow away from the edge.
-        (p.kind, rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h))
+        Spot { island: p.kind, near: p.near, rect: rect(p.x, if bottom { line + rest / 2.0 - h } else { line - rest / 2.0 }, p.w, h) }
     };
     placed.into_iter().map(place).collect()
 }
@@ -135,6 +178,43 @@ mod tests {
         assert_eq!(run(2560.0, 40, true).1, bar::MOST_FILES);
         let (there, files, ..) = run(1000.0, 10, true);
         assert!(there && files < 10, "on a small screen it gives way but stays");
+    }
+    #[test]
+    fn several_can_be_one() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.order = vec![Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps];
+        st.cfg.bar.joined = vec![Island::Memory, Island::Pill, Island::Apps];
+        for edge in [Edge::Bottom, Edge::Top] {
+            st.cfg.bar.edge = edge;
+            let v = spots(&st, &sh, &mut ctx, None);
+            let h = hulls(&v, edge == Edge::Bottom, |_| false);
+            assert_eq!(h.iter().map(|h| h.0.len()).collect::<Vec<_>>(), [2, 3]);
+            for (who, r) in &h {
+                for s in v.iter().filter(|s| who.contains(&s.island)) {
+                    assert!(s.rect.x >= r.x && s.rect.right() <= r.right() && s.rect.y >= r.y && s.rect.bottom() <= r.bottom(), "{s:?} in {r:?}");
+                }
+            }
+            // The one that opens is on its own, and so is its neighbour then.
+            let v = spots(&st, &sh, &mut ctx, Some((Island::Memory, (300.0, 300.0))));
+            assert_eq!(hulls(&v, edge == Edge::Bottom, |i| i == Island::Memory).len(), 1);
+        }
+    }
+    #[test]
+    fn a_small_screen_joins_them_before_any_goes() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1000.0, 700.0);
+        st.cfg.bar.order = vec![Island::Cpu, Island::Memory, Island::Disk, Island::Status, Island::Pill, Island::Apps];
+        st.cfg.bar.join_tight = false;
+        let before = spots(&st, &sh, &mut ctx, None);
+        st.cfg.bar.join_tight = true;
+        let after = spots(&st, &sh, &mut ctx, None);
+        assert!(after.len() >= before.len());
+        for w in [1100.0, 1000.0, 900.0, 800.0] {
+            ctx.w = w;
+            let v = spots(&st, &sh, &mut ctx, None);
+            assert!(v[0].rect.x >= 0.0 && v.last().unwrap().rect.right() <= w, "{w} {v:?}");
+        }
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {

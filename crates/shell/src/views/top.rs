@@ -4,7 +4,7 @@ use super::home::media;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::{Align, Shared};
-use smooth_core::i18n::{plural, tr};
+use smooth_core::i18n::{decimal, plural, tr};
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 12.0;
@@ -15,9 +15,81 @@ const TILE: (f32, f32) = (76.0, 92.0);
 const ROW: usize = 5;
 const MOST: usize = 10;
 const HEAD: f32 = 32.0;
+/// A line about the song, and the buttons below.
+const FACT: f32 = 23.0;
+const KEYS: f32 = 42.0;
 
 fn rows(n: usize) -> f32 {
     n.min(MOST).div_ceil(ROW) as f32
+}
+/// What is known of the song besides its name.
+pub fn facts(st: &State) -> Vec<(&'static str, String)> {
+    let Some(t) = &st.track else { return vec![] };
+    let a = &t.about;
+    let some = |n: u32| (n > 0).then_some(n);
+    let join = |v: Vec<String>, by: &str| v.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(by);
+    let number = match (some(a.number), some(a.count)) {
+        (Some(n), Some(all)) if all >= n => tr("{} of {}").replacen("{}", &n.to_string(), 1).replacen("{}", &all.to_string(), 1),
+        (Some(n), _) => n.to_string(),
+        _ => String::new(),
+    };
+    let name = smooth_core::folders::name(&a.file);
+    let kind = name.rsplit_once('.').map(|x| x.1).filter(|e| (2..=4).contains(&e.len()) && e.chars().all(|c| c.is_ascii_alphanumeric()));
+    let rate = some(a.rate).map(|r| decimal(if r % 1000 == 0 { format!("{} kHz", r / 1000) } else { format!("{:.1} kHz", r as f32 / 1000.0) }));
+    let channels = match a.channels {
+        0 => String::new(),
+        1 => tr("Mono").into(),
+        2 => tr("Stereo").into(),
+        n => tr("{} channels").replace("{}", &n.to_string()),
+    };
+    let sound = vec![kind.map(str::to_uppercase).unwrap_or_default(), some(a.bitrate).map(|b| format!("{b} kbps")).unwrap_or_default(), rate.unwrap_or_default(), channels];
+    let size = if a.bytes > 0 { bytes(a.bytes) } else { String::new() };
+    let all = vec![
+        (tr("Album"), join(vec![a.album.clone(), a.year.clone()], " · ")),
+        (tr("Song number"), number),
+        (tr("Genre"), a.genre.clone()),
+        (tr("Sound"), join(sound, " · ")),
+        (tr("File"), join(vec![name.to_string(), size], " · ")),
+        (tr("Player"), st.app_name(&t.app)),
+    ];
+    all.into_iter().filter(|f| !f.1.trim().is_empty()).collect()
+}
+/// A window of whatever plays.
+fn player_window(st: &State) -> Option<isize> {
+    let app = &st.track.as_ref()?.app;
+    let own = |id: &String| id.eq_ignore_ascii_case(app) || st.app(id).is_some_and(|a| a.target.eq_ignore_ascii_case(app));
+    st.wins.iter().find(|w| st.owner.get(&w.hwnd).is_some_and(own)).map(|w| w.hwnd)
+}
+fn has_file(st: &State) -> bool {
+    st.track.as_ref().is_some_and(|t| t.about.file.contains(":\\") || t.about.file.starts_with(r"\\"))
+}
+fn more_height(st: &State) -> f32 {
+    let keys = if has_file(st) || player_window(st).is_some() { KEYS } else { 0.0 };
+    10.0 + facts(st).len() as f32 * FACT + keys
+}
+fn more(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    a.cut_top(8.0);
+    let a = a.inset(6.0, 0.0);
+    let mut y = a.y;
+    for (name, value) in facts(st) {
+        let r = rect(a.x, y, a.w, FACT);
+        ui.text(name, rect(r.x, r.y, 84.0, r.h), 12.0, 400, c.dim);
+        ui.text(&value, rect(r.x + 90.0, r.y, r.w - 90.0, r.h), 12.5, 500, c.text);
+        y += FACT;
+    }
+    let mut keys = rect(a.x, y + 8.0, a.w, 30.0);
+    let mut key = |label: &str, act: Act| {
+        let w = ui.p.measure(label, 12.5, 600) + 28.0;
+        ui.button(keys.cut_left(w), None, label, Kind::Normal, act);
+        keys.cut_left(8.0);
+    };
+    if let Some(h) = player_window(st) {
+        key(tr("Open the player"), Act::Window(h));
+    }
+    if has_file(st) {
+        key(tr("Show in folder"), Act::Reveal(st.track.as_ref().unwrap().about.file.clone()));
+    }
 }
 fn note_body(t: &Toast) -> String {
     let b = t.note.body.replace('\n', " · ");
@@ -43,7 +115,8 @@ pub fn size(st: &State, sh: &Shared, f: Face) -> (f32, f32) {
         Face::Full => {
             let (song, files) = (st.top_song(), st.top_files());
             let tray = if files { HEAD + rows(st.high.files.len()) * TILE.1 } else { 0.0 };
-            (W, PAD * 2.0 + if song { PLAYER } else { 0.0 } + if song && files { 8.0 } else { 0.0 } + tray)
+            let about = if song && st.cfg.top.more { more_height(st) } else { 0.0 };
+            (W, about + PAD * 2.0 + if song { PLAYER } else { 0.0 } + if song && files { 8.0 } else { 0.0 } + tray)
         }
     }
 }
@@ -89,7 +162,10 @@ pub fn draw(ui: &mut Ui, f: Face) {
         Face::Full => {
             let mut a = a.inset(PAD, PAD);
             if st.top_song() {
-                media(ui, a.cut_top(PLAYER));
+                media(ui, a.cut_top(PLAYER), Some(st.cfg.top.more));
+                if st.cfg.top.more {
+                    more(ui, a.cut_top(more_height(st)));
+                }
                 a.cut_top(8.0);
             }
             if st.top_files() {

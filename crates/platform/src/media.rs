@@ -29,6 +29,23 @@ pub struct Track {
     pub can_seek: bool,
     /// How many apps offer something to play.
     pub sources: usize,
+    pub about: Arc<About>,
+}
+/// What else is known of a song. Empty or 0 where the player does not say.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct About {
+    pub album: String,
+    pub year: String,
+    pub genre: String,
+    /// Its number on the album, and how many there are.
+    pub number: u32,
+    pub count: u32,
+    pub file: String,
+    pub bytes: u64,
+    /// Kilobits and samples a second.
+    pub bitrate: u32,
+    pub rate: u32,
+    pub channels: u32,
 }
 impl Track {
     pub fn now(&self) -> f64 {
@@ -47,6 +64,7 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
+            && self.about == o.about
             && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources)
                 == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.sources)
             && (self.now() - o.now()).abs() < 1.5
@@ -205,7 +223,10 @@ impl Drop for Watch {
     }
 }
 
-fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usize) -> Result<Track> {
+/// Title, artist, cover and the rest.
+type Song = (String, String, Option<Arc<Pixels>>, Arc<About>);
+
+fn read(s: &Session, song: &Song, sources: usize) -> Result<Track> {
     let i = s.GetPlaybackInfo()?;
     let c = i.Controls()?;
     let t = s.GetTimelineProperties()?;
@@ -228,6 +249,7 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
         can_prev: c.IsPreviousEnabled()?,
         can_seek: c.IsPlaybackPositionEnabled()? && end > 0.0,
         sources,
+        about: song.3.clone(),
     })
 }
 
@@ -251,7 +273,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let (mut follow_aimp, mut aimp_played, mut other_played) = (false, false, false);
         let mut watch: Option<Watch> = None;
         let mut picked: Option<String> = None;
-        let mut song = (String::new(), String::new(), None);
+        let mut song = Song::default();
         let mut last: Option<Track> = None;
         let mut cmd = Cmd::Sessions;
         let mut transports = Vec::new();
@@ -338,11 +360,18 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {
                         let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
                         let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
+                        let about = About {
+                            album: p.AlbumTitle().map(|t| t.to_string()).unwrap_or_default(),
+                            genre: p.Genres().map(|g| g.into_iter().map(|t| t.to_string()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
+                            number: p.TrackNumber().unwrap_or(0).max(0) as u32,
+                            count: p.AlbumTrackCount().unwrap_or(0).max(0) as u32,
+                            ..Default::default()
+                        };
                         let new = p.Thumbnail().ok().and_then(|t| cover(&t));
                         // Keep the same picture object when nothing changed, so nothing is redrawn.
-                        let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref();
+                        let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref() && *song.3 == about;
                         if !keep {
-                            song = (title, artist, new.map(Arc::new));
+                            song = (title, artist, new.map(Arc::new), Arc::new(about));
                         }
                     }
                 }

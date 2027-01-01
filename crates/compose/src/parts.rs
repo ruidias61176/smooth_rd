@@ -118,6 +118,9 @@ impl Frame {
     }
 }
 
+/// How far each layer of the light reaches, and how strong it is.
+pub const GLOW: [(f32, f32); 4] = [(1.0, 0.08), (0.7, 0.10), (0.42, 0.16), (0.18, 0.26)];
+
 /// A ring that fills from the top around to the right. After the widgets of "Windows All-in-One Utility" by
 /// rafatahmed210907 (GPL-3.0), which are based on Smooth.
 pub struct Arc {
@@ -125,21 +128,26 @@ pub struct Arc {
     ring: CompositionEllipseGeometry,
 }
 impl Arc {
-    pub fn new(gfx: &Gfx, r: Rect, line: f32, col: Color) -> Result<Arc> {
+    /// `glow`: how far it shines around itself, which makes the picture larger by that much on every side.
+    pub fn new(gfx: &Gfx, r: Rect, line: f32, glow: f32, col: Color) -> Result<Arc> {
         let c = &gfx.compositor;
         let visual = c.CreateShapeVisual()?;
+        let (width, r) = (r.w - line, r.inset(-glow, -glow));
         visual.SetSize(v2(r.w, r.h))?;
         visual.SetCenterPoint(v3(r.w / 2.0, r.h / 2.0))?;
         let ring = c.CreateEllipseGeometry()?;
         ring.SetCenter(v2(r.w / 2.0, r.h / 2.0))?;
-        ring.SetRadius(v2((r.w - line) / 2.0, (r.h - line) / 2.0))?;
+        ring.SetRadius(v2(width / 2.0, width / 2.0))?;
         ring.SetTrimEnd(0.0)?;
-        let s = c.CreateSpriteShapeWithGeometry(&ring)?;
-        s.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(col))?)?;
-        s.SetStrokeThickness(line)?;
-        s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
-        s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
-        visual.Shapes()?.Append(&s)?;
+        // Wide and faint below, narrow and strong on top: together that is light.
+        for (out, a) in GLOW.into_iter().filter(|_| glow > 0.0).chain([(0.0, 1.0)]) {
+            let s = c.CreateSpriteShapeWithGeometry(&ring)?;
+            s.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(col.alpha(col.a * a)))?)?;
+            s.SetStrokeThickness(line + 2.0 * glow * out)?;
+            s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
+            s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
+            visual.Shapes()?.Append(&s)?;
+        }
         visual.SetOffset(v3(r.x, r.y))?;
         Ok(Arc { visual, ring })
     }

@@ -473,11 +473,17 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
         match list.first() {
             None => {
-                let all = layout::islands(st, sh, &mut ctx, None);
-                for (i, r) in all {
-                    let r = r.offset(0.0, h - ctx.h);
-                    let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                let all = layout::spots(st, sh, &mut ctx, None);
+                let hulls = layout::hulls(&all, true, |_| false);
+                for (_, r) in &hulls {
+                    glass(p, st, r.offset(0.0, h - ctx.h), r.h / 2.0);
+                }
+                for s in all {
+                    let r = s.rect.offset(0.0, h - ctx.h);
+                    let what = What::Island(s.island);
+                    if !hulls.iter().any(|h| h.0.contains(&s.island)) {
+                        glass(p, st, r, views::radius(&what, r.h));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }
@@ -588,6 +594,18 @@ pub fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         can_prev: true,
         can_seek: true,
         sources: 2,
+        about: Arc::new(os::media::About {
+            album: "Aurora".into(),
+            year: "2024".into(),
+            genre: "Ambient".into(),
+            number: 3,
+            file: r"D:\Music\03. Northern Lights.flac".into(),
+            bytes: 30_400_000,
+            bitrate: 969,
+            rate: 44_100,
+            channels: 2,
+            ..Default::default()
+        }),
     });
     let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h };
     let ses = |exe: &str, volume, muted| os::audio::Session { exe: exe.into(), volume, muted, playing: true };

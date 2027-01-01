@@ -206,6 +206,8 @@ pub enum Act {
     Window(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
+    /// Everything about the song on the island at the top, or only the usual.
+    TopMore,
     Timer(i64),
     Focus,
     TimerPause,

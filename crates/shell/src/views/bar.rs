@@ -612,7 +612,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             s.pic = s.drag.clone();
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true, file });
-            ui.out.sprites.extend(ring_around(st, &t.id, icon, c.good, file, true));
+            ui.out.sprites.extend(ring_around(st, &t.id, icon, c.accent, file, true));
             if !t.windows.is_empty() {
                 let w = if on {
                     16.0

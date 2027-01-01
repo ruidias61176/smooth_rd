@@ -1,7 +1,7 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Field, State, What};
-use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui, RING};
+use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui, RING, SHINE};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
 use smooth_compose::parts::{glide, soft_edges, Arc, Caret, Frame, Lens, Marquee, Wave};
@@ -471,7 +471,7 @@ impl Page {
                         let holder = cx.gfx.compositor.CreateContainerVisual()?;
                         holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
                         let own = Rect { x: 0.0, y: 0.0, ..r };
-                        let (track, arc) = (Arc::new(cx.gfx, own, RING * k, col.alpha(0.28))?, Arc::new(cx.gfx, own, RING * k, *col)?);
+                        let (track, arc) = (Arc::new(cx.gfx, own, RING * k, 0.0, col.alpha(0.22))?, Arc::new(cx.gfx, own, RING * k, (SHINE * k).round(), *col)?);
                         track.fill(Some(1.0), None)?;
                         holder.Children()?.InsertAtTop(&track.visual)?;
                         holder.Children()?.InsertAtTop(&arc.visual)?;

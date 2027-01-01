@@ -80,7 +80,7 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
     if h.media && st.track.is_some() {
-        media(ui, a.cut_top(116.0));
+        media(ui, a.cut_top(116.0), None);
         a.cut_top(10.0);
     }
     if h.timer {
@@ -138,7 +138,7 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
-pub(super) fn media(ui: &mut Ui, r: Rect) {
+pub(super) fn media(ui: &mut Ui, r: Rect, more: Option<bool>) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
     let tint = music_color(st);
@@ -154,6 +154,15 @@ pub(super) fn media(ui: &mut Ui, r: Rect) {
     }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
+    if let Some(more) = more {
+        let label = if more { tr("Less about the song") } else { tr("More about the song") };
+        // The cover and the title are easier to hit than the arrow.
+        for r in [cover, top] {
+            ui.spot(r, label, 13.0, Act::TopMore).glow = None;
+        }
+        let b = top.cut_right(30.0);
+        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), if more { g::UP } else { g::DOWN }, label, Act::TopMore);
+    }
     if t.sources > 1 {
         let b = top.cut_right(30.0);
         ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));

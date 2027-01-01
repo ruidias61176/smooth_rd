@@ -319,7 +319,7 @@ pub fn facts(path: &str, e: &Entry) -> Vec<(String, String)> {
     }
 }
 /// Only what a program for this kind of file can draw, never its icon.
-fn thumbnail(path: &str, px: i32) -> Option<Pixels> {
+pub fn thumbnail(path: &str, px: i32) -> Option<Pixels> {
     unsafe {
         let i: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None).ok()?;
         let f: IShellItemImageFactory = i.cast().ok()?;

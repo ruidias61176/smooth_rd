@@ -6,6 +6,8 @@ use crate::{rect, Rect};
 pub struct Item<K> {
     pub kind: K,
     pub w: f32,
+    /// It is one with what comes before it.
+    pub near: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -13,42 +15,65 @@ pub struct Placed<K> {
     pub kind: K,
     pub x: f32,
     pub w: f32,
+    pub near: bool,
+}
+
+/// Things that are one share the room at their ends.
+pub const SHARED: f32 = 8.0;
+fn between(near: bool, gap: f32) -> f32 {
+    if near {
+        -SHARED
+    } else {
+        gap
+    }
+}
+/// How much a row needs without what is around it.
+pub fn length<K>(items: &[Item<K>], gap: f32) -> f32 {
+    items.iter().enumerate().map(|(i, x)| x.w + if i == 0 { 0.0 } else { between(x.near, gap) }).sum()
 }
 
 /// A row of islands, centred as a whole.
 pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
-    let total = items.iter().map(|i| i.w + gap).sum::<f32>() - gap;
-    let mut x = ((width - total) / 2.0).round();
-    let mut out = Vec::with_capacity(items.len());
+    let mut x = ((width - length(items, gap)) / 2.0).round();
+    let mut out: Vec<Placed<K>> = Vec::with_capacity(items.len());
     for i in items {
-        out.push(Placed { kind: i.kind, x, w: i.w });
-        x += i.w + gap;
+        let near = i.near && !out.is_empty();
+        if !out.is_empty() {
+            x += between(near, gap);
+        }
+        out.push(Placed { kind: i.kind, x, w: i.w, near });
+        x += i.w;
     }
     out
 }
 
 /// One island of a row takes a different width and the others make room for it. `hold` says which
-/// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
+/// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out. It is on its own
+/// for that time, also when it was one with others.
 pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
     let Some(at) = row.iter().position(|p| p.kind == who) else { return row.to_vec() };
     let (old, last) = (row[at], (width - margin - w).max(margin));
-    let new = Placed { x: (old.x + (old.w - w) * hold).round().clamp(margin, last), w, ..old };
+    let new = Placed { x: (old.x + (old.w - w) * hold).round().clamp(margin, last), w, near: false, ..old };
     let mut out = vec![new];
     let mut x = new.x;
+    let mut near = false;
     for p in row[..at].iter().rev() {
-        x -= gap + p.w;
+        x -= between(near, gap) + p.w;
+        near = p.near;
         if x < margin {
             break;
         }
         out.insert(0, Placed { x, ..*p });
     }
-    let mut x = new.x + new.w + gap;
-    for p in &row[at + 1..] {
+    let mut x = new.x + new.w;
+    for (i, p) in row[at + 1..].iter().enumerate() {
+        let near = p.near && i > 0;
+        x += between(near, gap);
         if x + p.w > width - margin {
             break;
         }
-        out.push(Placed { x, ..*p });
-        x += p.w + gap;
+        out.push(Placed { x, near, ..*p });
+        x += p.w;
     }
     out
 }
@@ -95,6 +120,21 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
 mod tests {
     use super::*;
     #[test]
+    fn some_are_one() {
+        let one = |k, w| Item { near: true, ..it(k, w) };
+        let r = row(&[it('a', 100.0), one('b', 100.0), it('c', 100.0), one('d', 100.0)], 1000.0, 8.0);
+        let gaps = |p: &[Placed<char>]| p.windows(2).map(|w| w[1].x - w[0].x - w[0].w).collect::<Vec<_>>();
+        assert_eq!(gaps(&r), [-SHARED, 8.0, -SHARED]);
+        assert_eq!(r[0].x + r[3].x + r[3].w, 1000.0, "in the middle as before");
+        // Whoever opens steps out of it, and the others stay as they are.
+        let p = grow(&r, 'b', 300.0, 0.5, 1000.0, 8.0, 8.0);
+        assert_eq!(gaps(&p), [8.0, 8.0, -SHARED]);
+        let p = grow(&r, 'c', 300.0, 0.5, 1000.0, 8.0, 8.0);
+        assert_eq!(gaps(&p), [-SHARED, 8.0, 8.0]);
+        // Nobody is one with nothing.
+        assert!(!row(&[one('a', 9.0)], 100.0, 8.0)[0].near);
+    }
+    #[test]
     fn a_dropped_window_stays_on_its_screen() {
         let work = rect(-1920.0, 360.0, 1920.0, 1040.0);
         assert_eq!(land((800.0, 600.0), (-960.0, 880.0), work), rect(-1360.0, 580.0, 800.0, 600.0));
@@ -103,7 +143,7 @@ mod tests {
         assert_eq!(land((2560.0, 1400.0), (-5.0, 900.0), work), work);
     }
     fn it(k: char, w: f32) -> Item<char> {
-        Item { kind: k, w }
+        Item { kind: k, w, near: false }
     }
     fn even(p: &[Placed<char>]) -> bool {
         p.windows(2).all(|w| (w[1].x - w[0].x - w[0].w - 8.0).abs() < 1e-3)
@@ -131,7 +171,7 @@ mod tests {
     fn what_grows_stays_on_the_screen() {
         let r = row(&[it('w', 100.0), it('s', 200.0), it('p', 200.0), it('a', 300.0)], 1000.0, 8.0);
         let p = grow(&r, 's', 400.0, 1.0, 1000.0, 8.0, 8.0);
-        assert_eq!(p[0], Placed { kind: 's', x: 8.0, w: 400.0 });
+        assert_eq!(p[0], Placed { kind: 's', x: 8.0, w: 400.0, near: false });
         assert!(even(&p) && p.last().unwrap().x + p.last().unwrap().w <= 992.0);
         assert_eq!(p.iter().map(|p| p.kind).collect::<String>(), "spa", "the outermost gives way");
     }

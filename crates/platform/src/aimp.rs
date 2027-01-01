@@ -1,7 +1,7 @@
 //! AIMP does not tell Windows what it plays. It has an interface of its own instead: a window that answers questions,
 //! and a piece of shared memory with the song. The numbers are those of `apiRemote.h` in its SDK.
 use crate::image::{self, Pixels};
-use crate::media::{Cmd, Track};
+use crate::media::{About, Cmd, Track};
 use crate::util::{self, hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
@@ -83,13 +83,15 @@ fn ask(h: isize, msg: u32, w: usize, l: isize) -> Option<usize> {
 struct Song {
     title: String,
     artist: String,
-    album: String,
-    file: String,
+    about: About,
 }
+/// How often to ask for a picture that is not there yet: the player gets it after it has begun to play.
+const ASKS: u32 = 5;
 /// Fifteen numbers, some of them unused, then six texts one after the other without anything between them.
 fn parse(b: &[u8]) -> Option<Song> {
     let n = |at: usize| Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize);
     let mut at = n(0).filter(|size| (88..=512).contains(size)).unwrap_or(88);
+    let about = About { bitrate: n(8)? as u32, channels: n(12)? as u32, bytes: u64::from_le_bytes(b.get(20..28)?.try_into().ok()?), rate: n(32)? as u32, number: n(36)? as u32, ..Default::default() };
     // The song may be too long for the memory. What comes after the cut is missing then.
     let mut text = |len: usize| {
         let end = at.saturating_add(len.saturating_mul(2));
@@ -99,15 +101,15 @@ fn parse(b: &[u8]) -> Option<Song> {
         String::from_utf16_lossy(&s).trim_matches(|c: char| c == '\0' || c.is_whitespace()).to_string()
     };
     let (album, artist) = (text(n(40)?), text(n(44)?));
-    let _date = text(n(48)?);
+    let year = text(n(48)?);
     let file = text(n(52)?);
-    let _genre = text(n(56)?);
+    let genre = text(n(56)?);
     let mut title = text(n(60)?);
     if title.is_empty() {
         let name = file.rsplit(['\\', '/']).next().unwrap_or("");
         title = name.rsplit_once('.').map_or(name, |s| s.0).to_string();
     }
-    Some(Song { title, artist, album, file })
+    Some(Song { title, artist, about: About { album, year, genre, file, ..about } })
 }
 fn song() -> Option<Song> {
     unsafe {
@@ -127,6 +129,15 @@ fn cover(player: isize, own: isize) -> Option<Pixels> {
     let b = COVER.with(|c| c.take())?;
     image::decode(&b, 400).ok()
 }
+/// The picture inside the file, or the one beside it. Web radio has neither.
+fn cover_of(file: &str) -> Option<Pixels> {
+    let path = std::path::Path::new(file);
+    if !path.is_absolute() {
+        return None;
+    }
+    let beside = || ["cover", "folder", "front"].iter().flat_map(|n| ["jpg", "jpeg", "png"].map(|e| path.with_file_name(format!("{n}.{e}")))).find(|p| p.is_file());
+    crate::folder::thumbnail(file, 400).or_else(|| image::load(beside()?.to_str()?, 400).ok())
+}
 
 /// `tx` hears `Cmd::Aimp` when there is something new to `track()`.
 pub fn start(tx: Sender<Cmd>) {
@@ -138,6 +149,7 @@ pub fn start(tx: Sender<Cmd>) {
         SetTimer(Some(own), 1, SEEK_EVERY, None);
         let mut exe = String::new();
         let mut last: Option<(Song, Option<Arc<Pixels>>)> = None;
+        let mut asked = 0;
         let _ = PostMessageW(Some(own), WM_TIMER, WPARAM(1), LPARAM(0));
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
@@ -151,6 +163,7 @@ pub fn start(tx: Sender<Cmd>) {
                     }
                     look = true;
                 }
+                look |= h != 0 && asked < ASKS && last.as_ref().is_some_and(|l| l.1.is_none());
             } else if m.message == LOOK {
                 DUE.set(false);
                 look = true;
@@ -167,7 +180,13 @@ pub fn start(tx: Sender<Cmd>) {
             let now = if state == 0 { None } else { song().filter(|s| !s.title.is_empty()) };
             let now = now.map(|s| {
                 if last.as_ref().is_none_or(|l| l.0 != s) {
-                    last = Some((s, cover(player, id(own)).map(Arc::new)));
+                    last = Some((s, None));
+                    asked = 0;
+                }
+                if let Some((s, pic @ None)) = last.as_mut().filter(|_| asked < ASKS) {
+                    asked += 1;
+                    let own = cover(player, id(own));
+                    *pic = if own.is_none() && asked == 1 { cover_of(&s.about.file) } else { own }.map(Arc::new);
                 }
                 let (s, cover) = last.as_ref().unwrap();
                 let duration = get(DURATION) as f64 / 1000.0;
@@ -184,6 +203,7 @@ pub fn start(tx: Sender<Cmd>) {
                     can_prev: true,
                     can_seek: duration > 0.0,
                     sources: 1,
+                    about: Arc::new(s.about.clone()),
                 }
             });
             let mut held = NOW.lock().unwrap_or_else(|e| e.into_inner());
@@ -233,6 +253,9 @@ mod tests {
         for (i, t) in texts.iter().enumerate() {
             b[40 + i * 4..44 + i * 4].copy_from_slice(&(t.encode_utf16().count() as u32).to_le_bytes());
         }
+        for (at, v) in [(8, 969u32), (12, 2), (20, 30_418_000), (32, 44_100), (36, 2)] {
+            b[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        }
         b.extend(texts.concat().encode_utf16().flat_map(u16::to_le_bytes));
         b.resize(SHARED.max(b.len()), 0);
         b
@@ -240,7 +263,9 @@ mod tests {
     #[test]
     fn songs() {
         let s = parse(&shared(["Eros", "Deftones", "2008", r"D:\Música\02. Margot.mp3", "Metal", "Margot"])).unwrap();
-        assert_eq!((s.title.as_str(), s.artist.as_str(), s.album.as_str()), ("Margot", "Deftones", "Eros"));
+        assert_eq!((s.title.as_str(), s.artist.as_str(), s.about.album.as_str()), ("Margot", "Deftones", "Eros"));
+        let a = &s.about;
+        assert_eq!((a.year.as_str(), a.genre.as_str(), a.number, a.bitrate, a.rate, a.channels, a.bytes), ("2008", "Metal", 2, 969, 44_100, 2, 30_418_000));
         let s = parse(&shared(["", "", "", r"D:\Música\Canção v1.2.mp3", "", ""])).unwrap();
         assert_eq!(s.title, "Canção v1.2");
         // Cut off, or not what we expect.

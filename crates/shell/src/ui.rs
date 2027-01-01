@@ -141,6 +141,8 @@ pub struct Sprite {
 }
 /// How thick a ring is.
 pub const RING: f32 = 2.6;
+/// How far its light reaches.
+pub const SHINE: f32 = 6.0;
 #[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
@@ -423,7 +425,11 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
             p.icon(g::WARNING, r, r.h * 0.56, c.warn);
         }
         Drawn::Files => crate::explorer::view::folder(p, r.center(r.w * 0.94, r.h * 0.8), c.accent),
-        Drawn::Ring(v, col) => p.ring(r.cx(), r.cy(), (r.w - RING) / 2.0, RING, v.unwrap_or(0.25), *col, col.alpha(0.0)),
+        Drawn::Ring(v, col) => {
+            for (out, a) in smooth_compose::parts::GLOW.into_iter().chain([(0.0, 1.0)]) {
+                p.ring(r.cx(), r.cy(), (r.w - RING) / 2.0, RING + 2.0 * SHINE * out, v.unwrap_or(0.25), col.alpha(a), col.alpha(0.0));
+            }
+        }
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Group(v) => {
             // Nearly solid: when it grows out of the bar there is no glass behind it, and the small icons would float.
@@ -502,7 +508,7 @@ mod tests {
         let queue = DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA };
         let Ok(_queue) = (unsafe { CreateDispatcherQueueController(queue) }) else { return eprintln!("no queue here") };
         let Ok(gfx) = smooth_compose::Gfx::new() else { return eprintln!("no compositor here") };
-        let arc = smooth_compose::parts::Arc::new(&gfx, rect(7.0, 7.0, 26.0, 26.0), RING, smooth_core::color::rgb(0x7aa2f7)).unwrap();
+        let arc = smooth_compose::parts::Arc::new(&gfx, rect(7.0, 7.0, 26.0, 26.0), RING, 0.0, smooth_core::color::rgb(0x7aa2f7)).unwrap();
         for share in [Some(0.0), Some(0.4), None, Some(1.0)] {
             for time in [Some(Duration::from_millis(600)), None] {
                 arc.fill(share, time).unwrap();

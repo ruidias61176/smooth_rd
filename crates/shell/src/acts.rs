@@ -421,6 +421,10 @@ impl App {
             Act::Import => crate::backup::import(&self.link, self.mine()),
             Act::UndoImport => crate::backup::undo(&self.link, self.mine()),
             Act::TopOpen => self.top_open(at.monitor),
+            Act::TopMore => {
+                self.set(|c| c.top.more ^= true);
+                self.top_open(at.monitor);
+            }
             Act::TopFile(p) => self.act(Act::Url(p), at),
             Act::TopRemove(p) => self.top_remove(&[p]),
             Act::TopEmpty => {

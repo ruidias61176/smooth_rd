@@ -276,7 +276,7 @@ fn tile(ui: &mut Ui, n: usize, top: f32, id: &str, moves: bool) {
     let (name, act, menu, draw) = button(st, id);
     let r = place(ui, n, top, &name, act, menu, draw, moves.then_some(id));
     let pic = rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0);
-    ui.out.sprites.extend(ring_around(st, id, pic, c.good, false, false));
+    ui.out.sprites.extend(ring_around(st, id, pic, c.accent, false, false));
     let apps = smooth_core::groups::members(&st.cfg.bar.groups, id);
     let open: Vec<_> = st.tasks.iter().filter(|t| apps.contains(&t.id) && !t.windows.is_empty()).collect();
     if !open.is_empty() {

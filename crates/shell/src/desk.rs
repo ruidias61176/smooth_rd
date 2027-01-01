@@ -386,14 +386,25 @@ impl Drop for Desk {
     }
 }
 
+/// The screen a point of the desktop is on, or else the one closest to it.
+fn nearest(all: &[Monitor], (x, y): (i32, i32)) -> Option<&Monitor> {
+    let off = |at: i32, from: i32, size: i32| (from - at).max(at - (from + size - 1)).max(0) as i64;
+    all.iter().min_by_key(|m| off(x, m.x, m.w).pow(2) + off(y, m.y, m.h).pow(2))
+}
+
 impl App {
+    /// Where it was put, or the main screen while that one is not there.
+    fn desk_screen(&self) -> Option<Monitor> {
+        let (all, name) = (smooth_platform::util::monitors(), &self.st.cfg.desk.screen);
+        all.iter().find(|m| m.name == *name).cloned().or_else(|| self.screens.first().map(|s| s.m.clone()))
+    }
     /// Bring it in line with the state; nothing is painted when nothing on it is different.
     pub fn show_desk(&mut self) {
         if !self.st.cfg.desk.on || self.run.hands_off {
             self.desk = None;
             return;
         }
-        let Some(m) = self.screens.first().map(|s| s.m.clone()) else { return };
+        let Some(m) = self.desk_screen() else { return };
         if self.desk.is_none() {
             self.desk = Desk::new(&self.gfx).ok();
         }
@@ -412,10 +423,16 @@ impl App {
                 unsafe {
                     let _ = GetWindowRect(hwnd(d.h), &mut r);
                 }
-                let Some(m) = self.screens.first().map(|s| s.m.clone()) else { return };
+                // Whichever screen has the middle of it, or is next to it.
+                let all = smooth_platform::util::monitors();
+                let Some(m) = nearest(&all, ((r.left + r.right) / 2, (r.top + r.bottom) / 2)) else { return };
                 let part = |at: i32, room: i32| (at as f32 / room.max(1) as f32).clamp(0.0, 1.0);
                 let to = (part(x - m.x, m.w - (r.right - r.left)), part(y - m.y, m.h - (r.bottom - r.top)));
-                self.set(|c| (c.desk.x, c.desk.y) = to);
+                let name = m.name.clone();
+                self.set(|c| {
+                    (c.desk.x, c.desk.y) = to;
+                    c.desk.screen = name;
+                });
                 self.show_desk();
             }
             Touch::Click(x, y) => {
@@ -451,6 +468,16 @@ impl App {
 mod tests {
     use super::*;
     use smooth_core::store::Todo;
+    #[test]
+    fn it_goes_to_the_screen_it_is_dropped_on() {
+        let m = |name: &str, x, y| Monitor { id: 1, name: name.into(), x, y, w: 1920, h: 1080, scale: 1.0, primary: x == 0 };
+        let all = [m("one", 0, 0), m("two", 1920, 0), m("left", -1920, 200)];
+        let at = |p| nearest(&all, p).unwrap().name.clone();
+        assert_eq!((at((10, 10)), at((1919, 500)), at((1920, 500)), at((-1, 900))), ("one".into(), "one".into(), "two".into(), "left".into()));
+        assert_eq!(at((-500, 50)), "left", "above it, where no screen is");
+        assert_eq!(nearest(&[], (0, 0)), None);
+    }
+
     /// `SMOOTH_DRAW=folder` keeps the pictures.
     #[test]
     fn what_is_on_the_desktop() {
