@@ -16,6 +16,7 @@ pub mod ics;
 pub mod layout;
 pub mod links;
 pub mod mark;
+pub mod note;
 pub mod quickadd;
 pub mod release;
 pub mod remind;

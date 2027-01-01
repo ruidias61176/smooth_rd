@@ -213,10 +213,12 @@ pub struct TopCfg {
     pub more: bool,
     /// Those of Bluetooth devices.
     pub batteries: bool,
+    /// The quick note, when there is something on it.
+    pub note: bool,
 }
 impl Default for TopCfg {
     fn default() -> Self {
-        Self { on: true, music: true, stay: false, notes: true, files: true, more: false, batteries: true }
+        Self { on: true, music: true, stay: false, notes: true, files: true, more: false, batteries: true, note: true }
     }
 }
 
@@ -466,6 +468,7 @@ pub struct Desk {
     pub weather: bool,
     pub agenda: bool,
     pub todo: bool,
+    pub note: bool,
 }
 impl Default for Desk {
     fn default() -> Self {
@@ -485,6 +488,7 @@ impl Default for Desk {
             weather: true,
             agenda: true,
             todo: true,
+            note: true,
         }
     }
 }

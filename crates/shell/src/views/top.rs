@@ -17,6 +17,8 @@ const MOST: usize = 10;
 const HEAD: f32 = 32.0;
 /// The row of batteries.
 const POWER: f32 = 40.0;
+/// The note, as far as it fits on a line.
+const PAPER: f32 = 38.0;
 /// A line about the song, and the buttons below.
 const FACT: f32 = 23.0;
 const KEYS: f32 = 42.0;
@@ -127,7 +129,8 @@ pub fn size(st: &State, sh: &Shared, f: Face) -> (f32, f32) {
             let tray = if files { HEAD + rows(st.high.files.len()) * TILE.1 } else { 0.0 };
             let about = if song && st.cfg.top.more { more_height(st) } else { 0.0 };
             let power = if st.top_batteries() { POWER + if song || files { 8.0 } else { 0.0 } } else { 0.0 };
-            (W, power + about + PAD * 2.0 + if song { PLAYER } else { 0.0 } + if song && files { 8.0 } else { 0.0 } + tray)
+            let paper = if st.top_note() { PAPER + if song || files || power > 0.0 { 8.0 } else { 0.0 } } else { 0.0 };
+            (W, paper + power + about + PAD * 2.0 + if song { PLAYER } else { 0.0 } + if song && files { 8.0 } else { 0.0 } + tray)
         }
     }
 }
@@ -178,6 +181,17 @@ pub fn draw(ui: &mut Ui, f: Face) {
                     more(ui, a.cut_top(more_height(st)));
                 }
                 a.cut_top(8.0);
+            }
+            if st.top_note() {
+                let r = a.cut_top(PAPER);
+                a.cut_top(8.0);
+                ui.card(r);
+                ui.spot(r, tr("Note"), 14.0, Act::Open(What::Note));
+                let mut q = r.inset(12.0, 0.0);
+                ui.p.icon(g::EDIT, q.cut_left(18.0), 14.0, c.accent);
+                q.cut_left(8.0);
+                let line = st.draft(Field::Note).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default();
+                ui.text(line, q, 13.0, 500, c.text);
             }
             if st.top_batteries() {
                 batteries(ui, a.cut_top(POWER));

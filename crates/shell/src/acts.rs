@@ -422,6 +422,13 @@ impl App {
             Act::Import => crate::backup::import(&self.link, self.mine()),
             Act::UndoImport => crate::backup::undo(&self.link, self.mine()),
             Act::TopOpen => self.top_open(at.monitor),
+            Act::NoteAdd(line) => {
+                let all = smooth_core::note::add(self.st.draft(Field::Note), &line);
+                self.st.drafts.entry(Field::Note).or_default().set(&all);
+                self.close(true);
+                self.edited(Field::Note);
+                self.say(tr("Written on the note"), &line);
+            }
             Act::TopMore => {
                 self.set(|c| c.top.more ^= true);
                 self.top_open(at.monitor);
@@ -860,7 +867,7 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Note => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };

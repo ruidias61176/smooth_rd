@@ -116,6 +116,7 @@ const LOOK: u64 = 6 * 60 * 60_000;
 pub struct Unsaved {
     pub config: bool,
     pub todos: bool,
+    pub note: bool,
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
@@ -277,6 +278,8 @@ impl App {
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
         st.todos = store::load(&file("todos.json"));
+        let note = TextBox::new(store::read(&file("note.txt")).unwrap_or_default().replace("\r\n", "\n").trim_end());
+        st.drafts.insert(Field::Note, TextBox { lines: true, ..note });
         st.own = store::load(&file("events.json"));
         st.undo_import = crate::backup::undo_path().exists();
         st.stash = store::load(&file("stash.json"));
@@ -1763,6 +1766,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Note => self.set_field(Some(Field::Note)),
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
@@ -2400,6 +2404,9 @@ impl App {
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();
+        }
+        if u.note {
+            ok &= store::write_atomic(&file("note.txt"), st.draft(Field::Note).as_bytes()).is_ok();
         }
         if u.own {
             ok &= store::save(&file("events.json"), &st.own).is_ok();

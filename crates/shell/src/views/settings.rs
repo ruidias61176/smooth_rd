@@ -376,6 +376,7 @@ fn rows(l: &mut List, p: Page) {
                     l.toggle(tr("Stays while it plays"), tr("Otherwise only for a moment when a song begins"), t.stay, |c| c.top.stay ^= true);
                 }
                 l.toggle(tr("Notifications"), tr("Instead of in the pill"), t.notes, |c| c.top.notes ^= true);
+                l.toggle(tr("Note"), tr("When something is written on it"), t.note, |c| c.top.note ^= true);
                 l.toggle(tr("Batteries"), tr("Of headphones, mouse and keyboard, when it is opened"), t.batteries, |c| c.top.batteries ^= true);
                 l.toggle(tr("Tray for files"), tr("Drag files to the middle of the upper edge, and take them out again later"), t.files, |c| c.top.files ^= true);
             }
@@ -420,6 +421,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Weather"), sub, cfg.desk.weather, |c| c.desk.weather ^= true);
             l.toggle(tr("Next events"), "", cfg.desk.agenda, |c| c.desk.agenda ^= true);
             l.toggle(tr("To do"), tr("A click ticks it off"), cfg.desk.todo, |c| c.desk.todo ^= true);
+            l.toggle(tr("Note"), tr("A click opens it"), cfg.desk.note, |c| c.desk.note ^= true);
             l.section(tr("Appearance"));
             l.pick(tr("Size"), "", picks!(cfg.desk.size, desk.size; tr("Small") => DeskSize::Small, tr("Medium") => DeskSize::Medium, tr("Large") => DeskSize::Large, tr("Huge") => DeskSize::Huge));
             l.pick(tr("Text to the"), "", picks!(cfg.desk.align, desk.align; tr("Left") => Align::Left, tr("Middle") => Align::Center, tr("Right") => Align::Right));

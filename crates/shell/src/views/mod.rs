@@ -3,6 +3,7 @@ pub mod bar;
 pub mod clips;
 pub mod home;
 pub mod menu;
+pub mod note;
 pub mod quick;
 pub mod settings;
 pub mod start;
@@ -58,6 +59,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Code => tr("Login code").into(),
         What::Top(_) => tr("Island at the top").into(),
         What::Clips => tr("Clipboard").into(),
+        What::Note => tr("Note").into(),
         What::Shot => tr("Screenshot").into(),
         What::Update => tr("New version").into(),
         What::Quick(_) => tr("Quick settings").into(),
@@ -95,7 +97,8 @@ pub fn topics(w: &What) -> u32 {
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
-        What::Top(_) => TOP | MEDIA | NOTES | ICONS | VIEW | NET,
+        What::Top(_) => TOP | MEDIA | NOTES | ICONS | VIEW | NET | EDIT,
+        What::Note => EDIT | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
@@ -182,6 +185,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Code => bar::CODE_SIZE,
         What::Top(f) => top::size(st, sh, *f),
         What::Clips => clips::size(ctx),
+        What::Note => note::size(st, sh, ctx),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
@@ -227,6 +231,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Code => bar::code(ui),
         What::Top(f) => top::draw(ui, *f),
         What::Clips => clips::draw(ui),
+        What::Note => note::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),

@@ -35,6 +35,8 @@ pub enum What {
     Code,
     /// What was copied, to choose from.
     Clips,
+    /// The quick note.
+    Note,
     /// The screenshot that was just taken.
     Shot,
     /// A new version, and what is new in it.
@@ -119,6 +121,8 @@ pub enum Tab {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
+    /// The quick note.
+    Note,
     Todo,
     Agenda,
     Timer,
@@ -206,6 +210,8 @@ pub enum Act {
     Window(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
+    /// One more line on the quick note.
+    NoteAdd(String),
     /// Everything about the song on the island at the top, or only the usual.
     TopMore,
     Timer(i64),
@@ -867,11 +873,14 @@ impl State {
     pub fn top_files(&self) -> bool {
         self.top_has(|t| t.files) && !self.high.files.is_empty()
     }
+    pub fn top_note(&self) -> bool {
+        self.top_has(|t| t.note) && !self.draft(Field::Note).trim().is_empty()
+    }
     pub fn top_batteries(&self) -> bool {
         self.top_has(|t| t.batteries) && self.batteries().next().is_some()
     }
     pub fn top_has_something(&self) -> bool {
-        self.top_song() || self.top_files() || self.top_batteries()
+        self.top_song() || self.top_files() || self.top_batteries() || self.top_note()
     }
     /// What it shows, the first that applies, and on which screen.
     pub fn top_face(&self) -> Option<(Face, isize)> {

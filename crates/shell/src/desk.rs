@@ -43,6 +43,7 @@ enum Do {
     /// All that is to do.
     List,
     Add,
+    Note,
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Look {
@@ -58,6 +59,7 @@ enum Look {
     /// The sky as a picture, and how warm it is.
     Sky(&'static str, String),
     Quiet,
+    Plain,
 }
 #[derive(Clone, Debug, PartialEq)]
 struct Line {
@@ -69,6 +71,7 @@ struct Line {
 
 const EVENTS: usize = 4;
 const TODOS: usize = 6;
+const NOTE: usize = 5;
 const PAD: f32 = 16.0;
 const SMALL: f32 = 14.0;
 
@@ -131,6 +134,18 @@ fn lines(st: &State) -> Vec<Line> {
             add(tr("{} more").replace("{}", &more.to_string()), Look::Quiet, 0.0, Do::List);
         }
     }
+    if d.note {
+        add(tr("Note").to_uppercase(), Look::Section(true), 16.0, Do::Note);
+        // As it is written, as far as there is room.
+        let text = st.draft(Field::Note);
+        for l in text.lines().filter(|l| !l.trim().is_empty()).take(NOTE) {
+            let mut s: String = l.trim().chars().take(44).collect();
+            if l.trim().chars().count() > 44 {
+                s = s.trim_end().to_string() + "…";
+            }
+            add(s, Look::Plain, 0.0, Do::Note);
+        }
+    }
     v
 }
 fn height(l: &Look) -> f32 {
@@ -152,7 +167,7 @@ fn size(st: &State, sh: &Shared, v: &[Line]) -> (f32, f32) {
         Look::Head | Look::Year => sh.width_in(font, &l.text, 21.0, 500),
         Look::Event(at) => small(at) + 10.0 + small(&l.text),
         Look::Todo(..) => 24.0 + small(&l.text),
-        Look::Quiet => small(&l.text),
+        Look::Quiet | Look::Plain => small(&l.text),
         Look::Section(plus) => small(&l.text) + if *plus { 26.0 } else { 0.0 },
         Look::Sky(sky, warm) => sh.measure(sky, 17.0, 400, None).0 + sh.measure(warm, 17.0, 600, None).0 + 16.0 + small(&l.text),
     });
@@ -216,6 +231,7 @@ fn draw(p: &mut Painter, st: &State, v: &[Line]) -> Vec<(Rect, Do)> {
             Look::Head => write(p, &d.font, &l.text, r, 21.0, 500, ink, align),
             Look::Year => write(p, &d.font, &l.text, r, 21.0, 500, ink.alpha(0.6), align),
             Look::Quiet => write(p, "", &l.text, r, SMALL, 400, ink.alpha(0.6), align),
+            Look::Plain => write(p, "", &l.text, r, SMALL, 500, ink, align),
             Look::Section(false) => write(p, "", &l.text, r, 13.0, 700, ink.alpha(0.8), align),
             Look::Sky(sky, warm) => {
                 let (a, b) = (p.measure(sky, 17.0 * k, 400) + 7.0 * k, p.measure(warm, 17.0 * k, 600) + 9.0 * k);
@@ -468,6 +484,7 @@ impl App {
                         self.st.day = day;
                         self.open(What::Home, None, None);
                     }
+                    Do::Note => self.open(What::Note, None, None),
                     Do::Weather => self.open(What::Weather, None, None),
                     Do::Link(u) => {
                         smooth_platform::util::thread("open", move || {
@@ -511,7 +528,9 @@ mod tests {
         let today = st.today();
         let todo = |t: &str, level, done| Todo { text: t.into(), done, day: today, level };
         st.todos = vec![todo("Water the plants", 0, false), todo("Send the invoice", 3, false), todo("Done", 0, true)];
+        st.drafts.insert(Field::Note, smooth_core::edit::TextBox::new("Ring the plumber\n\nCode of the door is new"));
         let v = lines(&st);
+        assert_eq!(v.iter().filter(|l| l.look == Look::Plain).count(), 2);
         let todos: Vec<&str> = v.iter().filter(|l| matches!(l.look, Look::Todo(..))).map(|l| l.text.as_str()).collect();
         let head = v.iter().position(|l| l.look == Look::Section(true)).unwrap();
         assert!(matches!(v[head + 1].look, Look::Todo(..)) && v[head].act == Do::Add, "adding comes first");
@@ -524,7 +543,7 @@ mod tests {
         assert_eq!(clock.matches(':').count(), 1, "no seconds: {clock}");
         let mut none = st.cfg.clone();
         (none.desk.clock, none.desk.date, none.desk.year) = (false, false, false);
-        (none.desk.weather, none.desk.agenda, none.desk.todo) = (false, false, false);
+        (none.desk.weather, none.desk.agenda, none.desk.todo, none.desk.note) = (false, false, false, false);
         let was = std::mem::replace(&mut st.cfg, none);
         assert!(lines(&st).is_empty());
         st.cfg = was;

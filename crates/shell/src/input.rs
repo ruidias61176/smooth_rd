@@ -184,7 +184,7 @@ impl App {
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
-                self.place_caret(n, slot, f, x, true);
+                self.place_caret(n, slot, f, (x, y), true);
             }
             Grab::App(..) => self.drag_app(n, x, y),
             Grab::Tile(..) => self.drag_tile(n, x, y),
@@ -409,7 +409,7 @@ impl App {
             }
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
-                self.place_caret(n, slot, *f, x, win::held(VK_SHIFT));
+                self.place_caret(n, slot, *f, (x, y), win::held(VK_SHIFT));
                 Grab::Text(*f, slot)
             }
             _ => {
@@ -782,6 +782,7 @@ impl App {
         match self.panel()? {
             What::Start => Some(Field::Search),
             What::Clips => Some(Field::Clips),
+            What::Note => Some(Field::Note),
             _ => None,
         }
     }
@@ -796,13 +797,55 @@ impl App {
         }
         self.dirty |= topic::EDIT;
     }
-    fn place_caret(&mut self, n: usize, slot: Slot, f: Field, x: f32, select: bool) {
-        let Some((left, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.x + s.rect.x, q))) else { return };
-        let sh = self.gfx.shared.clone();
+    fn place_caret(&mut self, n: usize, slot: Slot, f: Field, (x, y): (f32, f32), select: bool) {
+        let Some((at, size)) = self.screens[n].surface(slot).and_then(|s| s.page.edit(f).map(|(r, q)| (r.offset(s.rect.x, s.rect.y), q))) else { return };
+        let (left, sh) = (at.x, self.gfx.shared.clone());
+        if f == Field::Note {
+            let Some(t) = self.st.drafts.get_mut(&f) else { return };
+            let all = crate::views::note::lines(&sh, &t.text);
+            let from = smooth_core::note::first(&all, t.caret, (at.h / crate::views::note::LINE).round() as usize);
+            let i = (from as f32 + (y - at.y) / crate::views::note::LINE).max(0.0) as usize;
+            let (l, r) = all[i.min(all.len() - 1)];
+            let line: String = t.text.chars().skip(l).take(r - l).collect();
+            t.place(l + sh.char_at(&line, size, 400, x - left).min(r - l), select);
+            self.dirty |= topic::EDIT;
+            return;
+        }
         let Some(t) = self.st.drafts.get_mut(&f) else { return };
         let shown = if f == Field::WifiPassword { "•".repeat(t.len()) } else { t.text.clone() };
         t.place(sh.char_at(&shown, size, 400, x - left), select);
         self.dirty |= topic::EDIT;
+    }
+    /// Up, down, and to the ends of a line of the note. `true` when it was one of them.
+    fn note_key(&mut self, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
+        let sh = self.gfx.shared.clone();
+        let Some(t) = self.st.drafts.get_mut(&Field::Note) else { return false };
+        let all = crate::views::note::lines(&sh, &t.text);
+        let i = smooth_core::note::line_of(&all, t.caret);
+        let text = |l: (usize, usize), to: usize| t.text.chars().skip(l.0).take(to - l.0).collect::<String>();
+        // Behind the last character of a broken line is already the next one.
+        let end = |i: usize| if all.get(i + 1).is_some_and(|n| n.0 == all[i].1) { all[i].1.saturating_sub(1).max(all[i].0) } else { all[i].1 };
+        let to = match k {
+            VK_RETURN => {
+                t.insert("\n");
+                self.dirty |= topic::EDIT;
+                self.edited(Field::Note);
+                return true;
+            }
+            VK_HOME if !ctrl => all[i].0,
+            VK_END if !ctrl => end(i),
+            VK_UP if i == 0 => 0,
+            VK_DOWN if i + 1 == all.len() => all[i].1,
+            VK_UP | VK_DOWN => {
+                let n = if k == VK_UP { i - 1 } else { i + 1 };
+                let x = sh.measure(&text(all[i], t.caret), crate::views::note::SIZE, 400, None).0;
+                (all[n].0 + sh.char_at(&text(all[n], all[n].1), crate::views::note::SIZE, 400, x)).min(end(n))
+            }
+            _ => return false,
+        };
+        t.place(to, shift);
+        self.dirty |= topic::EDIT;
+        true
     }
     /// Typing into a field; `true` when it changed the text.
     fn edit_key(&mut self, f: Field, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
@@ -864,6 +907,11 @@ impl App {
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
             Field::Clips => self.first_clip(),
+            Field::Note => {
+                self.unsaved.note = true;
+                self.after(Tick::Save, 800);
+                self.dirty |= topic::TOP;
+            }
             _ => {}
         }
     }
@@ -896,6 +944,7 @@ impl App {
                 }
                 return;
             }
+            _ if self.st.field == Some(Field::Note) && self.focus.is_none() && !menu && self.note_key(k, ctrl, shift) => return,
             _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
