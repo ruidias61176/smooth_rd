@@ -37,6 +37,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    /// Windows of a workspace are on their way.
+    Arrange,
     Minute,
     /// Is the island at the top still wanted, and is something still dragged there?
     Top,
@@ -222,6 +224,7 @@ pub struct App {
     /// What was said about batteries.
     watch: smooth_core::devices::Watch,
     battery_told: Option<u8>,
+    pub coming: Option<crate::spaces::Coming>,
     pub switch_all: Vec<isize>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
@@ -346,6 +349,7 @@ impl App {
             over: None,
             watch: Default::default(),
             battery_told: None,
+            coming: None,
             switch_all: vec![],
             pasting: None,
             flight: None,
@@ -370,6 +374,7 @@ impl App {
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.load_tray();
+        a.load_spaces();
         os::downloads::watch(a.link.post(Msg::Download));
         a.refresh_apps();
         jobs::bin(&a.link);
@@ -638,6 +643,7 @@ impl App {
                 }
             }
             Tick::Raise => self.raise_more(),
+            Tick::Arrange => self.arrange(),
             Tick::Join => self.ready_to_join(),
             Tick::Haul => self.haul(),
             Tick::Look => {
@@ -1190,6 +1196,7 @@ impl App {
                 }
                 self.dirty |= topic::WALL;
             }
+            Msg::Space(name, windows) => self.space_kept(name, windows),
             Msg::Scenery(()) => self.wallpaper(),
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
@@ -1766,6 +1773,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Widget(Island::Spaces) => self.st.space_sure = None,
             What::Note => self.set_field(Some(Field::Note)),
             What::Home => {
                 self.st.day = self.st.today();

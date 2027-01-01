@@ -121,6 +121,8 @@ pub enum Tab {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
+    /// The name for a workspace.
+    Space,
     /// The quick note.
     Note,
     Todo,
@@ -212,6 +214,10 @@ pub enum Act {
     Media(os::media::Cmd),
     /// One more line on the quick note.
     NoteAdd(String),
+    OpenSpace(u32),
+    /// Keep the windows as they are, under the name of this one.
+    KeepSpace(String),
+    DropSpace(u32),
     /// Everything about the song on the island at the top, or only the usual.
     TopMore,
     Timer(i64),
@@ -593,6 +599,9 @@ pub struct State {
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
+    pub spaces: Vec<smooth_core::spaces::Space>,
+    /// The workspace that goes with one more click.
+    pub space_sure: Option<u32>,
     pub claude_ready: bool,
     /// It says when it is done or needs somebody.
     pub claude_tells: bool,
@@ -694,6 +703,8 @@ impl State {
             switch: vec![],
             monitor: 0,
             main: 0,
+            spaces: vec![],
+            space_sure: None,
             claude_ready: false,
             claude_tells: false,
             autostart: false,

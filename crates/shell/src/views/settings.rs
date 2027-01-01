@@ -247,6 +247,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Spaces => tr("Workspaces"),
     }
 }
 
@@ -380,6 +381,9 @@ fn rows(l: &mut List, p: Page) {
                 l.toggle(tr("Batteries"), tr("Of headphones, mouse and keyboard, when it is opened"), t.batteries, |c| c.top.batteries ^= true);
                 l.toggle(tr("Tray for files"), tr("Drag files to the middle of the upper edge, and take them out again later"), t.files, |c| c.top.files ^= true);
             }
+            l.section(tr("Workspaces"));
+            l.note(tr("Windows that belong together, with their files and places. Keep them from the island, or type “workspace” and a name in the search."));
+            l.toggle(tr("Minimise the other windows"), tr("When one is opened"), cfg.spaces.alone, |c| c.spaces.alone ^= true);
             l.section(tr("Apps"));
             l.toggle(tr("Folders open in Smooth"), tr("In its own file window instead of Explorer"), cfg.files.own, |c| c.files.own ^= true);
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);

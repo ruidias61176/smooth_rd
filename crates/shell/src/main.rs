@@ -18,6 +18,7 @@ mod pick;
 mod render;
 mod search;
 mod shortcuts;
+mod spaces;
 mod state;
 mod surface;
 mod take;

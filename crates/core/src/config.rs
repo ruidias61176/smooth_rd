@@ -135,6 +135,8 @@ pub enum Island {
     Files,
     /// What a browser is getting. Only there while there is something to tell.
     Downloads,
+    /// Workspaces.
+    Spaces,
 }
 
 impl Island {
@@ -153,6 +155,7 @@ impl Island {
         Island::Tray,
         Island::Files,
         Island::Downloads,
+        Island::Spaces,
     ];
     /// The two that hold buttons which can be moved about.
     pub fn holds_buttons(self) -> bool {
@@ -182,6 +185,14 @@ pub struct Config {
     pub desk: Desk,
     pub top: TopCfg,
     pub switcher: Switcher,
+    pub spaces: Spaces,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Spaces {
+    /// The other windows make room when a workspace is opened.
+    pub alone: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -687,6 +698,7 @@ impl Config {
             files: section(&t, "files"),
             desk: section(&t, "desk"),
             switcher: section(&t, "switcher"),
+            spaces: section(&t, "spaces"),
         };
         c.repair();
         c

@@ -24,6 +24,8 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    /// The windows for a workspace of this name.
+    Space(String, Vec<smooth_core::spaces::Window>),
     /// The desktop has another picture.
     Scenery(()),
     Key(os::keys::Key),

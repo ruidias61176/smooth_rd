@@ -56,6 +56,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Github => (400.0, 260.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
+            Island::Spaces => (400.0, (PAD * 2.0 + 30.0 + if st.spaces.is_empty() { 92.0 } else { st.spaces.len() as f32 * SPACE } + 48.0).min(max)),
             Island::Apps | Island::Files => {
                 let shown = if *i == Island::Files { ctx.files } else { ctx.apps };
                 let n = st.buttons_on(*i, ctx.monitor).len().saturating_sub(shown).max(1);
@@ -211,6 +212,19 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
         Island::ScreenTime => screen(ui, a),
+        Island::Spaces => {
+            title(ui, &mut a, tr("Workspaces"), "");
+            let mut foot = a.cut_bottom(36.0);
+            a.cut_bottom(12.0);
+            let w = ui.p.measure(tr("Save"), 13.0, 600) + 32.0;
+            ui.button(foot.cut_right(w), None, tr("Save"), Kind::Primary, Act::Submit(Field::Space));
+            foot.cut_right(8.0);
+            ui.field(foot, Field::Space, tr("Name for the windows that are open now"), Some(g::ADD), 13.0);
+            if st.spaces.is_empty() {
+                return ui.empty(a, g::SPACES, tr("No workspaces yet"), tr("Arrange your windows, then give them a name"));
+            }
+            ui.out.body = Some((a, st.spaces.len() as f32 * SPACE));
+        }
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
             a.cut_top(4.0);
@@ -228,6 +242,45 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         _ => {}
+    }
+}
+
+const SPACE: f32 = 54.0;
+fn spaces(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
+    for s in &st.spaces {
+        let r = a.cut_top(SPACE).inset(0.0, 3.0);
+        ui.card(r);
+        let label = tr("Open {}").replace("{}", &s.name);
+        ui.spot(r, &label, 14.0, Act::OpenSpace(s.id));
+        let mut q = r.inset(12.0, 0.0);
+        let sure = st.space_sure == Some(s.id);
+        if sure {
+            let w = ui.p.measure(tr("Delete"), 12.0, 600) + 20.0;
+            let b = q.cut_right(w).center(w, 28.0);
+            ui.p.fill(b, 12.0, c.bad.alpha(0.2));
+            ui.center(tr("Delete"), b, 12.0, 600, c.bad);
+            ui.spot(b, tr("Delete"), 12.0, Act::DropSpace(s.id));
+        } else {
+            ui.icon_small(q.cut_right(26.0).center(24.0, 24.0), g::DELETE, tr("Delete"), Act::DropSpace(s.id));
+            ui.icon_small(q.cut_right(26.0).center(24.0, 24.0), g::SYNC, tr("Keep the windows as they are now"), Act::KeepSpace(s.name.clone())).tip =
+                Some(tr("Keep the windows as they are now").into());
+        }
+        q.cut_right(8.0);
+        // Each app once.
+        let mut apps: Vec<&String> = vec![];
+        for w in &s.windows {
+            if !apps.contains(&&w.app) {
+                apps.push(&w.app);
+            }
+        }
+        for app in apps.iter().take(5).rev() {
+            ui.picture(&IconRef::App(app.to_string()), q.cut_right(25.0).center(21.0, 21.0));
+        }
+        q.cut_right(8.0);
+        ui.text(&s.name, rect(q.x, q.y + 6.0, q.w, 20.0), 13.5, 600, c.text);
+        ui.text(&plural(s.windows.len() as u64, "window", "windows", ["okno", "okna", "okien"]), rect(q.x, q.y + 25.0, q.w, 16.0), 11.5, 400, c.dim);
     }
 }
 
@@ -714,6 +767,9 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
 pub fn body(ui: &mut Ui, w: &What) {
     if let What::Choose(p) = w {
         return choose(ui, p);
+    }
+    if *w == What::Widget(Island::Spaces) {
+        return spaces(ui);
     }
     let st = ui.st;
     let mut a = ui.p.area();

@@ -151,6 +151,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Spaces => w("Workspaces"),
         Island::Status | Island::Apps | Island::Files | Island::Tray => None,
     }
 }
@@ -519,6 +520,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), 13.0, 600, c.text);
         }
+        Island::Spaces => f.icon(g::SPACES, 16.0, c.text),
         Island::Wallpaper => {
             f.x = 5.0;
             f.add(74.0, |ui, r| {

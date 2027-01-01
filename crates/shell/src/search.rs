@@ -1,6 +1,7 @@
 //! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
@@ -115,6 +116,14 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         let line = words[1..].join(" ");
         v.push(hit(&format!("{}: {line}", tr("Note")), "", IconRef::Glyph(g::EDIT), tr("Command"), Act::NoteAdd(line), 940));
     }
+    let asks = ["workspace", "espaço", "espaco", "obszar"].contains(&words[0].to_lowercase().as_str());
+    let named = if asks { words[1..].join(" ") } else { q.to_string() };
+    for s in &st.spaces {
+        let score = if asks && named.is_empty() { Some(900) } else { search::score(&named, &s.name) };
+        if let Some(n) = score {
+            v.push(hit(&s.name, tr("Workspace"), IconRef::Glyph(g::SPACES), tr("Command"), Act::OpenSpace(s.id), n + if asks { 300 } else { 0 }));
+        }
+    }
     if let Some((name, url)) = search::shortcut(q) {
         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
     }
@@ -125,7 +134,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 14] = [
+    let commands: [(&'static str, char, Act); 15] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -135,6 +144,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Focus", g::FOCUS, Act::Focus),
         ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
         ("Screenshot", g::PICTURE, if st.cfg.shots.on { Act::Capture(true) } else { Act::Url("ms-screenclip:".into()) }),
+        ("Workspaces", g::SPACES, Act::Open(What::Widget(Island::Spaces))),
         ("Note", g::EDIT, Act::Open(What::Note)),
         ("Clipboard", g::STASH, Act::Open(What::Clips)),
         ("Colour picker", g::PICKER, Act::ColorPicker),

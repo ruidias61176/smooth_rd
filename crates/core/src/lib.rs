@@ -23,6 +23,7 @@ pub mod remind;
 pub mod removal;
 pub mod search;
 pub mod shots;
+pub mod spaces;
 pub mod stash;
 pub mod store;
 pub mod tasks;

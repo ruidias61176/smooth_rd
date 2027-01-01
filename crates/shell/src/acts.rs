@@ -422,6 +422,9 @@ impl App {
             Act::Import => crate::backup::import(&self.link, self.mine()),
             Act::UndoImport => crate::backup::undo(&self.link, self.mine()),
             Act::TopOpen => self.top_open(at.monitor),
+            Act::OpenSpace(id) => self.open_space(id),
+            Act::KeepSpace(name) => self.keep_space(name),
+            Act::DropSpace(id) => self.drop_space(id),
             Act::NoteAdd(line) => {
                 let all = smooth_core::note::add(self.st.draft(Field::Note), &line);
                 self.st.drafts.entry(Field::Note).or_default().set(&all);
@@ -867,6 +870,10 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
+            Field::Space => {
+                clear(self);
+                self.keep_space(text);
+            }
             Field::Search | Field::Filter | Field::Clips | Field::Note => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();

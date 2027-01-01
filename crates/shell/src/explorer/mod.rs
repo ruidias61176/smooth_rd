@@ -295,9 +295,10 @@ impl App {
             self.asked.insert(k.clone());
             let _ = self.pics.send(k);
         }
-        if let Some(name) = self.m.tabs.get(self.m.tab).map(|t| self.m.shown_name(&t.place().at)) {
+        if let Some((at, name)) = self.m.tabs.get(self.m.tab).map(|t| t.place().at.clone()).map(|at| (at.clone(), self.m.shown_name(&at))) {
             let h = hwnd(self.s.h);
             if wins::title(self.s.h) != name {
+                smooth_platform::arrange::say_folder(self.s.h, &at);
                 unsafe {
                     let _ = SetWindowTextW(h, &HSTRING::from(name));
                 }

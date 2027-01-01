@@ -5,6 +5,7 @@
 pub mod agents;
 pub mod aimp;
 pub mod apps;
+pub mod arrange;
 pub mod audio;
 pub mod capture;
 pub mod clipboard;
