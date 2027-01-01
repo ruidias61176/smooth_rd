@@ -263,6 +263,7 @@ pub enum Act {
     Set(Change),
     Autostart(bool),
     ClaudeSetup,
+    ClaudeTell(bool),
     /// Ask for a new version now.
     LookForUpdate,
     Update,
@@ -587,6 +588,8 @@ pub struct State {
     /// The main one of the screens with a bar.
     pub main: isize,
     pub claude_ready: bool,
+    /// It says when it is done or needs somebody.
+    pub claude_tells: bool,
     pub autostart: bool,
 }
 
@@ -686,6 +689,7 @@ impl State {
             monitor: 0,
             main: 0,
             claude_ready: false,
+            claude_tells: false,
             autostart: false,
         }
     }
@@ -751,6 +755,10 @@ impl State {
             return a.name.clone();
         }
         self.names.get(id).cloned().unwrap_or_else(|| os::util::file_stem(id))
+    }
+    /// The connected devices that say how full their battery is.
+    pub fn batteries(&self) -> impl Iterator<Item = (&os::net::Bluetooth, u8)> {
+        self.net.devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?)))
     }
     /// What was chosen of a folder.
     pub fn links(&self, pin: &str) -> &[String] {
@@ -859,8 +867,11 @@ impl State {
     pub fn top_files(&self) -> bool {
         self.top_has(|t| t.files) && !self.high.files.is_empty()
     }
+    pub fn top_batteries(&self) -> bool {
+        self.top_has(|t| t.batteries) && self.batteries().next().is_some()
+    }
     pub fn top_has_something(&self) -> bool {
-        self.top_song() || self.top_files()
+        self.top_song() || self.top_files() || self.top_batteries()
     }
     /// What it shows, the first that applies, and on which screen.
     pub fn top_face(&self) -> Option<(Face, isize)> {

@@ -95,7 +95,7 @@ pub fn topics(w: &What) -> u32 {
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
-        What::Top(_) => TOP | MEDIA | NOTES | ICONS | VIEW,
+        What::Top(_) => TOP | MEDIA | NOTES | ICONS | VIEW | NET,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,

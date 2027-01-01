@@ -347,6 +347,7 @@ fn rows(l: &mut List, p: Page) {
                 let sub = if i == Island::Downloads { tr("Only there while a browser gets a file, and a little after") } else { "" };
                 l.switch(island_name(i), sub, on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
             }
+            l.toggle(tr("Bluetooth batteries beside the clock"), tr("Otherwise only when one runs low"), cfg.bar.batteries, |c| c.bar.batteries ^= true);
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
@@ -375,6 +376,7 @@ fn rows(l: &mut List, p: Page) {
                     l.toggle(tr("Stays while it plays"), tr("Otherwise only for a moment when a song begins"), t.stay, |c| c.top.stay ^= true);
                 }
                 l.toggle(tr("Notifications"), tr("Instead of in the pill"), t.notes, |c| c.top.notes ^= true);
+                l.toggle(tr("Batteries"), tr("Of headphones, mouse and keyboard, when it is opened"), t.batteries, |c| c.top.batteries ^= true);
                 l.toggle(tr("Tray for files"), tr("Drag files to the middle of the upper edge, and take them out again later"), t.files, |c| c.top.files ^= true);
             }
             l.section(tr("Apps"));
@@ -447,6 +449,9 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
             l.toggle(tr("Before events"), tr("10 and 2 minutes before they start, with a button to join"), cfg.alerts.events, |c| c.alerts.events ^= true);
+            l.toggle(tr("Batteries and devices"), tr("Headphones that connect, and when a device or this computer runs low"), cfg.alerts.devices, |c| c.alerts.devices ^= true);
+            l.section("Claude Code");
+            l.switch(tr("Tell when it is done or needs you"), tr("Adds two hooks to its settings; a click leads to its window"), st.claude_tells, Act::ClaudeTell(!st.claude_tells));
             l.section("T3 Code");
             l.pick(
                 tr("Agents"),

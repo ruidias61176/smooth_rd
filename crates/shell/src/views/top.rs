@@ -15,6 +15,8 @@ const TILE: (f32, f32) = (76.0, 92.0);
 const ROW: usize = 5;
 const MOST: usize = 10;
 const HEAD: f32 = 32.0;
+/// The row of batteries.
+const POWER: f32 = 40.0;
 /// A line about the song, and the buttons below.
 const FACT: f32 = 23.0;
 const KEYS: f32 = 42.0;
@@ -124,7 +126,8 @@ pub fn size(st: &State, sh: &Shared, f: Face) -> (f32, f32) {
             let (song, files) = (st.top_song(), st.top_files());
             let tray = if files { HEAD + rows(st.high.files.len()) * TILE.1 } else { 0.0 };
             let about = if song && st.cfg.top.more { more_height(st) } else { 0.0 };
-            (W, about + PAD * 2.0 + if song { PLAYER } else { 0.0 } + if song && files { 8.0 } else { 0.0 } + tray)
+            let power = if st.top_batteries() { POWER + if song || files { 8.0 } else { 0.0 } } else { 0.0 };
+            (W, power + about + PAD * 2.0 + if song { PLAYER } else { 0.0 } + if song && files { 8.0 } else { 0.0 } + tray)
         }
     }
 }
@@ -176,10 +179,28 @@ pub fn draw(ui: &mut Ui, f: Face) {
                 }
                 a.cut_top(8.0);
             }
+            if st.top_batteries() {
+                batteries(ui, a.cut_top(POWER));
+                a.cut_top(8.0);
+            }
             if st.top_files() {
                 tray(ui, a);
             }
         }
+    }
+}
+
+fn batteries(ui: &mut Ui, a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let all: Vec<_> = st.batteries().take(3).collect();
+    let w = a.w / all.len().max(1) as f32;
+    for (i, (d, b)) in all.into_iter().enumerate() {
+        let r = rect(a.x + i as f32 * w, a.y, w, a.h).inset(3.0, 1.0);
+        ui.spot(r, &format!("{} {b}%", d.name), 12.0, Act::Open(What::Quick(Quick::Bluetooth))).tip = Some(d.name.clone());
+        ui.battery(Some(b), &format!("{:?}", d.kind).to_lowercase(), rect(r.x + 5.0, r.cy() - 14.0, 28.0, 28.0));
+        let t = rect(r.x + 41.0, r.y, r.w - 45.0, r.h);
+        ui.text(&format!("{b}%"), rect(t.x, t.y + 2.0, t.w, 18.0), 13.0, 600, if b <= 20 { charge_color(&c, b) } else { c.text });
+        ui.text(&d.name, rect(t.x, t.y + 19.0, t.w, 15.0), 11.0, 400, c.dim);
     }
 }
 

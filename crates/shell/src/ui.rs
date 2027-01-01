@@ -58,6 +58,7 @@ pub mod g {
     pub const NETWORK: char = '\u{E968}';
     pub const HEADPHONES: char = '\u{E7F6}';
     pub const SPEAKER: char = '\u{E7F5}';
+    pub const MOUSE: char = '\u{E962}';
     pub const KEYBOARD: char = '\u{E765}';
     pub const PERSON: char = '\u{E77B}';
     pub const BRUSH: char = '\u{E771}';
@@ -390,6 +391,15 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// Who a notification is from: their picture with the app in the corner, or just the app.
     pub fn sender(&self, n: &smooth_platform::notify::Note, r: Rect) {
+        if let Some(own) = n.aumid.strip_prefix(crate::app::OWN) {
+            return match own.strip_prefix("battery:").and_then(|b| b.split_once(':')) {
+                Some((level, kind)) => self.battery(level.parse().ok(), kind, r),
+                None => match self.st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(own)) {
+                    Some(a) => self.picture(&IconRef::App(a.id.clone()), r),
+                    None => self.p.icon(g::BOLT, r, r.h * 0.56, self.c.accent),
+                },
+            };
+        }
         let app = if n.aumid.is_empty() { IconRef::Glyph(g::BELL) } else { IconRef::App(self.st.sender(n)) };
         match n.face.as_ref().filter(|_| self.p.sees(r)).and_then(|f| Some((self.st.icon(&format!("{}{}", crate::icons::FACE, f.path))?, f.round))) {
             Some((b, round)) => {
@@ -402,6 +412,21 @@ impl<'a, 'p> Ui<'a, 'p> {
             None => self.picture(&app, r),
         }
     }
+    /// What a device is, in a ring that says how full it is.
+    pub fn battery(&self, level: Option<u8>, kind: &str, r: Rect) {
+        let sign = match kind {
+            "sound" => g::HEADPHONES,
+            "mouse" => g::MOUSE,
+            "keyboard" => g::KEYBOARD,
+            "power" => g::BOLT,
+            _ => g::BLUETOOTH,
+        };
+        let line = (r.h * 0.09).max(1.8);
+        if let Some(b) = level {
+            self.p.ring(r.cx(), r.cy(), (r.h - line) / 2.0, line, b as f32 / 100.0, charge_color(&self.c, b), self.c.track);
+        }
+        self.p.icon(sign, r, r.h * if level.is_some() { 0.44 } else { 0.56 }, self.c.text);
+    }
     pub fn empty(&self, r: Rect, glyph: char, title: &str, sub: &str) {
         let a = r.center(r.w - 40.0, 78.0);
         self.p.icon(glyph, rect(a.x, a.y, a.w, 26.0), 22.0, self.c.faint);
@@ -410,6 +435,14 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 }
 
+/// The colour of what is left in a battery.
+pub fn charge_color(c: &Palette, level: u8) -> Color {
+    match level {
+        0..=10 => c.bad,
+        11..=20 => c.warn,
+        _ => c.good,
+    }
+}
 pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.fill(r, r.h * 0.26, c.track);
     let l: String = name.chars().next().unwrap_or('?').to_uppercase().collect();

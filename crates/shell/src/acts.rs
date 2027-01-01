@@ -260,8 +260,9 @@ impl App {
                 let note = self.st.notes.iter().find(|n| n.id == id).or_else(|| [&self.st.toast, &self.st.high.note].into_iter().flatten().map(|t| &t.note).find(|n| n.id == id)).cloned();
                 self.dismiss(id);
                 match note {
+                    Some(notify::Note { link: Some(l), .. }) if l.starts_with(crate::app::OWN) => self.own_link(&l[crate::app::OWN.len()..]),
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
-                    Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
+                    Some(n) if !n.aumid.is_empty() && !n.aumid.starts_with(crate::app::OWN) => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
             }
@@ -481,6 +482,13 @@ impl App {
                 }
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
+            }
+            Act::ClaudeTell(on) => {
+                if let Err(e) = crate::install::claude_tell(on) {
+                    self.say(tr("That did not work"), &e);
+                }
+                self.st.claude_tells = crate::install::claude_tells();
+                self.dirty |= topic::VIEW;
             }
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => {

@@ -211,10 +211,12 @@ pub struct TopCfg {
     pub files: bool,
     /// Everything that is known of the song.
     pub more: bool,
+    /// Those of Bluetooth devices.
+    pub batteries: bool,
 }
 impl Default for TopCfg {
     fn default() -> Self {
-        Self { on: true, music: true, stay: false, notes: true, files: true, more: false }
+        Self { on: true, music: true, stay: false, notes: true, files: true, more: false, batteries: true }
     }
 }
 
@@ -318,6 +320,8 @@ pub struct Bar {
     pub icon_size: f32,
     pub magnify: bool,
     pub middle_click_closes: bool,
+    /// The batteries of Bluetooth devices beside the clock, not only when they run low.
+    pub batteries: bool,
     /// A ring around a browser says how far it is with a download.
     pub download_ring: bool,
     pub labels: bool,
@@ -401,6 +405,8 @@ pub struct Alerts {
     pub shots: bool,
     /// Before something in the calendar starts.
     pub events: bool,
+    /// Batteries that run low, and headphones that come and go.
+    pub devices: bool,
     pub muted: Vec<String>,
 }
 
@@ -565,6 +571,7 @@ impl Default for Bar {
             order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
             joined: vec![],
             join_tight: true,
+            batteries: false,
             downloads_came: false,
             all_screens: true,
             apps_on: AppsOn::Everywhere,
@@ -607,7 +614,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, events: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, devices: true, events: true, muted: vec![] }
     }
 }
 impl Default for Shots {

@@ -127,6 +127,9 @@ pub fn uninstall() -> Done {
     std::thread::sleep(Duration::from_millis(1500));
     taskbar::restore();
     let _ = claude_undo();
+    if claude_tells() {
+        let _ = claude_tell(false);
+    }
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
     if exe() == to {
@@ -213,12 +216,9 @@ pub fn claude_setup() -> Result<(), String> {
     if p.exists() && !copy.exists() {
         std::fs::copy(&p, &copy).map_err(|e| e.to_string())?;
     }
-    // Runs in whatever shell Claude Code uses: forward slashes work in all of them.
-    let path = util::short_path(&exe()).replace('\\', "/");
-    let path = if path.contains(' ') { format!("\"{path}\"") } else { path };
     let mut line = m.get("statusLine").and_then(|l| l.as_object()).cloned().unwrap_or_default();
     line.insert("type".into(), "command".into());
-    line.insert("command".into(), format!("{path} {FLAG}").into());
+    line.insert("command".into(), called_as(FLAG).into());
     m.insert("statusLine".into(), line.into());
     write_settings(m)
 }
@@ -234,6 +234,82 @@ fn claude_undo() -> Result<(), String> {
         }
     }
     write_settings(m)
+}
+
+/// A hook is a command Claude Code calls when something has happened. Ours say when it is done or needs somebody.
+const HOOK: &str = "--claude-told";
+const MOMENTS: [&str; 2] = ["Stop", "Notification"];
+/// Where they leave what they were told, for the copy that runs.
+pub fn told_dir() -> PathBuf {
+    util::data_dir().join("told")
+}
+type Settings = serde_json::Map<String, serde_json::Value>;
+fn is_ours(group: &serde_json::Value) -> bool {
+    group["hooks"].as_array().is_some_and(|h| h.iter().any(|h| h["command"].as_str().is_some_and(|c| c.contains(HOOK))))
+}
+fn without_hooks(m: &mut Settings) {
+    let Some(all) = m.get_mut("hooks").and_then(|h| h.as_object_mut()) else { return };
+    for moment in MOMENTS {
+        if let Some(groups) = all.get_mut(moment).and_then(|g| g.as_array_mut()) {
+            groups.retain(|g| !is_ours(g));
+            if groups.is_empty() {
+                all.shift_remove(moment);
+            }
+        }
+    }
+    if all.is_empty() {
+        m.shift_remove("hooks");
+    }
+}
+/// Ours beside those the user has. `false` if that place holds something we do not understand.
+fn with_hooks(m: &mut Settings, command: &str) -> bool {
+    without_hooks(m);
+    let Some(all) = m.entry("hooks").or_insert_with(|| serde_json::json!({})).as_object_mut() else { return false };
+    MOMENTS.iter().all(|moment| {
+        let Some(groups) = all.entry(*moment).or_insert_with(|| serde_json::json!([])).as_array_mut() else { return false };
+        groups.push(serde_json::json!({ "hooks": [{ "type": "command", "command": command, "async": true }] }));
+        true
+    })
+}
+pub fn claude_tells() -> bool {
+    read_settings().is_ok_and(|m| MOMENTS.iter().all(|k| m.get("hooks").and_then(|h| h[*k].as_array()).is_some_and(|g| g.iter().any(is_ours))))
+}
+/// Called only when the user asks for it.
+pub fn claude_tell(on: bool) -> Result<(), String> {
+    let mut m = read_settings()?;
+    let p = claude_settings();
+    if !on {
+        without_hooks(&mut m);
+        return write_settings(m);
+    }
+    if !p.parent().is_some_and(|d| d.is_dir()) {
+        return Err(tr("Claude Code was not found on this computer").into());
+    }
+    let copy = p.with_extension("json.before-smooth");
+    if p.exists() && !copy.exists() {
+        std::fs::copy(&p, &copy).map_err(|e| e.to_string())?;
+    }
+    if !with_hooks(&mut m, &called_as(HOOK)) {
+        return Err(format!("{}: {}", tr("This file cannot be read"), p.display()));
+    }
+    write_settings(m)
+}
+/// The hook itself. It says nothing, or Claude would take it as an answer.
+pub fn claude_told() {
+    let mut json = String::new();
+    let _ = std::io::stdin().read_to_string(&mut json);
+    let Some(mut t) = smooth_core::told::read(&json) else { return };
+    t.inside = util::ancestors();
+    let name = format!("{}-{}.json", util::now(), std::process::id());
+    if smooth_core::store::save(&told_dir().join(name), &t).is_ok() {
+        crate::win::call(crate::win::Call::Told);
+    }
+}
+/// This program with one argument, for whatever shell Claude Code uses: forward slashes work in all of them.
+fn called_as(flag: &str) -> String {
+    let path = util::short_path(&exe()).replace('\\', "/");
+    let path = if path.contains(' ') { format!("\"{path}\"") } else { path };
+    format!("{path} {flag}")
 }
 
 /// Windows would look in its own folder first and find the `bash` of its Linux subsystem there.
@@ -277,4 +353,27 @@ pub fn claude_line() {
         out += &format!(" · {} {:.0}%{left}", if w.length < 86400 { "5h" } else { "7d" }, ai.shown(w.used / 100.0) * 100.0);
     }
     println!("{out}");
+}
+
+#[cfg(test)]
+mod hooks {
+    use super::*;
+    #[test]
+    fn hooks_stand_beside_those_of_the_user() {
+        let own = r#"{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"beep"}]}],"PreToolUse":[1]}}"#;
+        let was: Settings = serde_json::from_str(own).unwrap();
+        let mut m = was.clone();
+        assert!(with_hooks(&mut m, "C:/x/smooth.exe --claude-told") && with_hooks(&mut m, "D:/y/smooth.exe --claude-told"));
+        let stop = m["hooks"]["Stop"].as_array().unwrap();
+        assert_eq!((stop.len(), stop[1]["hooks"][0]["command"].as_str()), (2, Some("D:/y/smooth.exe --claude-told")), "only once, and the newest");
+        assert_eq!(m["hooks"]["Notification"].as_array().unwrap().len(), 1);
+        without_hooks(&mut m);
+        assert_eq!(m, was, "as it was before");
+        let mut none = Settings::default();
+        assert!(with_hooks(&mut none, "x --claude-told"));
+        without_hooks(&mut none);
+        assert!(none.is_empty());
+        let mut odd: Settings = serde_json::from_str(r#"{"hooks":"?"}"#).unwrap();
+        assert!(!with_hooks(&mut odd, "x --claude-told"));
+    }
 }

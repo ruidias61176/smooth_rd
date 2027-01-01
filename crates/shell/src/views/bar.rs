@@ -350,6 +350,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
                 }
             });
+            let shown: Vec<_> = st.batteries().filter(|(_, b)| st.cfg.bar.batteries || *b <= 20).take(3).collect();
+            if !shown.is_empty() {
+                let all = shown.iter().map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", ");
+                chunk(f, tr("Bluetooth batteries"), all, Act::Toggle(What::Quick(Quick::Bluetooth)), &mut |f| {
+                    for (i, (d, b)) in shown.iter().enumerate() {
+                        if i > 0 {
+                            f.gap(6.0);
+                        }
+                        let kind = format!("{:?}", d.kind).to_lowercase();
+                        f.add(21.0, |ui, r| ui.battery(Some(*b), &kind, r.center(21.0, 21.0)));
+                    }
+                });
+            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);

@@ -268,6 +268,28 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// The process that started this one, the one that started that, and so on.
+pub fn ancestors() -> Vec<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut parents = std::collections::HashMap::new();
+    unsafe {
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![] };
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(s, &mut e).is_ok();
+        while more {
+            parents.insert(e.th32ProcessID, e.th32ParentProcessID);
+            more = Process32NextW(s, &mut e).is_ok();
+        }
+        let _ = CloseHandle(s);
+    }
+    let (mut out, mut at) = (vec![], std::process::id());
+    // A number that is used again can lead in a circle.
+    while let Some(p) = parents.get(&at).copied().filter(|p| *p > 4 && !out.contains(p) && out.len() < 16) {
+        out.push(p);
+        at = p;
+    }
+    out
+}
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;

@@ -218,6 +218,9 @@ pub struct App {
     pub over: Option<String>,
     /// An app that is asked to come out of the notification area: id, program, and what was tried.
     pub raising: Option<(String, String, u8)>,
+    /// What was said about batteries.
+    watch: smooth_core::devices::Watch,
+    battery_told: Option<u8>,
     pub switch_all: Vec<isize>,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
@@ -254,6 +257,13 @@ fn edge_of(bgra: &[u8], w: usize, top: bool) -> Color {
     Color { r: mean(sum[2]), g: mean(sum[1]), b: mean(sum[0]), a: 1.0 }
 }
 
+/// What begins like this is from us, not from a program.
+pub const OWN: &str = "smooth:";
+/// What stands beside a device: how full it is, and what it is.
+fn device_sign(d: &net::Bluetooth) -> String {
+    format!("battery:{}:{:?}", d.battery.map_or(String::new(), |b| b.to_string()), d.kind).to_lowercase()
+}
+
 impl App {
     pub fn new(run: Run) -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
@@ -273,6 +283,7 @@ impl App {
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
+        st.claude_tells = crate::install::claude_tells();
         st.autostart = crate::install::autostart();
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
@@ -330,6 +341,8 @@ impl App {
             starting: vec![],
             raising: None,
             over: None,
+            watch: Default::default(),
+            battery_told: None,
             switch_all: vec![],
             pasting: None,
             flight: None,
@@ -568,6 +581,9 @@ impl App {
                 self.screen_time();
                 self.expire_clips();
                 self.remind();
+                if self.st.now.div_euclid(60) % 5 == 0 {
+                    let _ = self.to.net.send(net::Cmd::Devices);
+                }
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -815,6 +831,7 @@ impl App {
                 self.save();
             }
             Ev::Call(Call::Quit) => self.quit(),
+            Ev::Call(Call::Told) => self.claude_told(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Desk(t) => self.desk_touched(t),
@@ -975,6 +992,7 @@ impl App {
                     st.net = n;
                     self.dirty |= topic::NET;
                 }
+                self.devices();
             }
             Msg::Screens(v) => {
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
@@ -1621,8 +1639,9 @@ impl App {
     fn power(&mut self) {
         let b = power::battery();
         if b != self.st.battery {
-            self.st.battery = b;
+            let was = std::mem::replace(&mut self.st.battery, b);
             self.dirty |= topic::POWER;
+            self.own_battery(was);
         }
     }
     /// Give the time since the last look to the app that was in front, unless nobody was there.
@@ -1798,6 +1817,7 @@ impl App {
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
+                self.st.claude_tells = crate::install::claude_tells();
             }
             _ => {}
         }
@@ -1911,6 +1931,92 @@ impl App {
                 self.st.toast = t;
             }
             self.dirty |= topic::NOTES;
+        }
+    }
+    /// Something worth a moment, at the place for notifications. `who` says what stands beside it, see `Ui::sender`.
+    fn notice(&mut self, who: String, title: String, body: String, link: Option<String>, matters: bool) {
+        if !self.st.cfg.alerts.in_pill || self.quiet() && !matters {
+            return;
+        }
+        let note = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: format!("{OWN}{who}"), title, body, at: util::now(), face: None, link };
+        crate::uia::announce(self, &format!("{} {}", note.title, note.body));
+        let t = Some(Toast { note, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
+        if self.st.top_has(|t| t.notes) {
+            self.st.high.note = t;
+        } else {
+            self.st.toast = t;
+        }
+        self.dirty |= topic::NOTES;
+    }
+    /// Headphones that come and go, and batteries that run low.
+    fn devices(&mut self) {
+        use smooth_core::devices::News;
+        // Before the first look there is nothing, which is not the same as no devices.
+        if self.st.net.devices.is_empty() {
+            return;
+        }
+        let news = self.watch.look(&self.st.net.devices);
+        if !self.st.cfg.alerts.devices {
+            return;
+        }
+        for (what, d) in news {
+            let body = match (what, d.battery) {
+                (News::Low, Some(n)) => tr("{}% left: time to charge it").replace("{}", &n.to_string()),
+                (News::Gone, _) => tr("Disconnected").into(),
+                (_, Some(n)) => format!("{} · {n}%", tr("Connected")),
+                _ => tr("Connected").into(),
+            };
+            self.notice(device_sign(&d), d.name, body, Some(format!("{OWN}bluetooth")), what == News::Low);
+        }
+    }
+    /// The battery of a laptop: in and out of the charger, and when little is left.
+    fn own_battery(&mut self, was: Option<power::Battery>) {
+        let Some(b) = self.st.battery else { return };
+        let low = smooth_core::devices::own_step(b.percent, b.plugged, &mut self.battery_told);
+        let moved = was.is_some_and(|w| w.plugged != b.plugged);
+        if !self.st.cfg.alerts.devices || !low && !moved {
+            return;
+        }
+        let title = match (low, b.plugged) {
+            (true, _) => tr("Battery low"),
+            (_, true) => tr("Plugged in"),
+            _ => tr("On battery"),
+        };
+        let body = match b.minutes.filter(|_| !b.plugged) {
+            Some(m) => format!("{}% · {}", b.percent, tr("about {} left").replace("{}", &smooth_core::date::span(m as i64 * 60))),
+            None => format!("{}%", b.percent),
+        };
+        self.notice(format!("battery:{}:power", b.percent), title.into(), body, Some(format!("{OWN}power")), low);
+    }
+    /// Claude Code is done, or needs somebody. Whoever is looking at it knows already.
+    fn claude_told(&mut self) {
+        let mut files: Vec<_> = std::fs::read_dir(crate::install::told_dir()).into_iter().flatten().flatten().map(|f| f.path()).collect();
+        files.sort();
+        for f in files {
+            let t: smooth_core::told::Told = smooth_core::store::load(&f);
+            let _ = std::fs::remove_file(&f);
+            let holds = |h: isize| t.inside.contains(&wins::pid(util::hwnd(h)));
+            if t.place.is_empty() && t.text.is_empty() || holds(wins::foreground()) {
+                continue;
+            }
+            self.windows();
+            let window = self.st.wins.iter().find(|w| holds(w.hwnd)).map(|w| format!("{OWN}window:{}", w.hwnd));
+            let what = if t.asks { tr("Claude needs you") } else { tr("Claude is done") };
+            let title = if t.place.is_empty() { what.to_string() } else { format!("{what} · {}", t.place) };
+            self.notice("claude".into(), title, t.text, window, t.asks);
+        }
+    }
+    /// Where a click on a message of our own leads.
+    pub fn own_link(&mut self, to: &str) {
+        match to.split_once(':') {
+            Some(("window", h)) => {
+                if let Some(h) = h.parse().ok().filter(|h| wins::exists(*h)) {
+                    wins::activate(h);
+                }
+            }
+            _ if to == "bluetooth" => self.open(What::Quick(Quick::Bluetooth), None, None),
+            _ if to == "power" => self.open(What::Quick(Quick::Power), None, None),
+            _ => {}
         }
     }
     /// A message of our own.

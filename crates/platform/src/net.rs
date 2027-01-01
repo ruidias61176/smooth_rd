@@ -1,5 +1,6 @@
 //! Connection, Wi-Fi networks, Bluetooth.
 use crate::Post;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Sender};
 use std::time::Duration;
 use windows::core::*;
@@ -21,12 +22,7 @@ pub struct Wifi {
     /// What Windows calls it; not always the name of the network.
     pub profile: String,
 }
-#[derive(Clone, Debug, PartialEq, Default)]
-pub struct Bluetooth {
-    pub name: String,
-    pub connected: bool,
-    pub battery: Option<u8>,
-}
+pub use smooth_core::devices::Device as Bluetooth;
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
     pub online: bool,
@@ -50,6 +46,8 @@ pub enum Cmd {
     Refresh,
     /// Look around for networks and devices.
     Scan,
+    /// Only for devices, and their batteries.
+    Devices,
     WifiPower(bool),
     BluetoothPower(bool),
     Connect(String, Option<String>),
@@ -196,22 +194,35 @@ fn profile(ssid: &str, password: &str) -> String {
 
 fn paired() -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
+    const WHAT: &HSTRING = h!("System.Devices.Aep.Category");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
     let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
-        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone()].into();
+        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), WHAT.clone()].into();
         let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
         Ok(all
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                let what = d.Properties().ok()?.Lookup(WHAT).ok().and_then(|v| v.cast::<windows::Foundation::IPropertyValue>().ok());
+                let mut says: windows::core::Array<HSTRING> = Default::default();
+                if let Some(w) = what {
+                    let _ = w.GetStringArray(&mut says);
+                }
+                let says: Vec<String> = says.iter().map(|s| s.to_string()).collect();
+                let name = d.Name().ok()?.to_string();
+                Some(Bluetooth { kind: smooth_core::devices::kind(&says, &name), name, connected: on, battery: None })
             })
             .collect())
     };
     let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default();
     for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
         match out.iter_mut().find(|o| o.name == d.name) {
-            Some(o) => o.connected |= d.connected,
+            Some(o) => {
+                o.connected |= d.connected;
+                if o.kind == smooth_core::devices::Kind::Other {
+                    o.kind = d.kind;
+                }
+            }
             None => out.push(d),
         }
     }
@@ -239,6 +250,42 @@ fn paired() -> Vec<Bluetooth> {
     out
 }
 
+/// A look at the devices is on its way.
+static DUE: AtomicBool = AtomicBool::new(false);
+/// They tell when something is connected or switched off. Batteries are not told of, and only known a little later.
+fn watchers(tx: &Sender<Cmd>) -> Vec<DeviceWatcher> {
+    let watch = |selector: Result<HSTRING>| -> Result<DeviceWatcher> {
+        let props: windows_collections::IIterable<HSTRING> = vec![HSTRING::from("System.Devices.Aep.IsConnected")].into();
+        let w = DeviceInformation::CreateWatcherAqsFilterAndAdditionalProperties(&selector?, &props)?;
+        let soon = || {
+            let tx = tx.clone();
+            move || {
+                if !DUE.swap(true, Relaxed) {
+                    later(&tx, 1200, Cmd::Devices);
+                    later(&tx, 9000, Cmd::Devices);
+                }
+            }
+        };
+        let (a, b, c) = (soon(), soon(), soon());
+        w.Added(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+            a();
+            Ok(())
+        }))?;
+        // All three, or Windows says nothing about changes.
+        w.Updated(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+            b();
+            Ok(())
+        }))?;
+        w.Removed(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+            c();
+            Ok(())
+        }))?;
+        w.Start()?;
+        Ok(w)
+    };
+    [BluetoothDevice::GetDeviceSelectorFromPairingState(true), BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)].into_iter().filter_map(|s| watch(s).ok()).collect()
+}
+
 pub fn start(post: Post<Net>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
@@ -259,11 +306,16 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 std::mem::forget(r);
             }
         }
+        let _watchers = watchers(&own);
         let mut net = Net::default();
         let mut last = None;
+        later(&own, 3000, Cmd::Devices);
         let mut cmd = Cmd::Refresh;
         loop {
-            let scan = matches!(cmd, Cmd::Scan);
+            let (scan, devices) = (matches!(cmd, Cmd::Scan), matches!(cmd, Cmd::Devices));
+            if devices {
+                DUE.store(false, Relaxed);
+            }
             match cmd {
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
@@ -307,6 +359,8 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         Err(e) => net.blocked = e == ERROR_ACCESS_DENIED.0,
                     }
                 }
+            }
+            if scan || devices {
                 net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
             }
             if last.as_ref() != Some(&net) {

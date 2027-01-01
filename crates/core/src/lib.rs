@@ -5,6 +5,7 @@ pub mod calc;
 pub mod codes;
 pub mod config;
 pub mod date;
+pub mod devices;
 pub mod downloads;
 pub mod edit;
 pub mod feeds;
@@ -25,6 +26,7 @@ pub mod stash;
 pub mod store;
 pub mod tasks;
 pub mod toast;
+pub mod told;
 pub mod tray_menu;
 pub mod usage;
 
