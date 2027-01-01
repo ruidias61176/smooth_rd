@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.7
+
+### Corrigido
+
+- Na ilha do topo, o botão **Abrir o leitor** aparece mesmo quando o leitor está escondido, de lado ou junto ao relógio, e chama-o.
+- No álbum aparece só o ano, e não a data toda.
+
 ## 0.6.6
 
 ### Novo

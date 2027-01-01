@@ -45,7 +45,7 @@ pub fn facts(st: &State) -> Vec<(&'static str, String)> {
     let sound = vec![kind.map(str::to_uppercase).unwrap_or_default(), some(a.bitrate).map(|b| format!("{b} kbps")).unwrap_or_default(), rate.unwrap_or_default(), channels];
     let size = if a.bytes > 0 { bytes(a.bytes) } else { String::new() };
     let all = vec![
-        (tr("Album"), join(vec![a.album.clone(), a.year.clone()], " · ")),
+        (tr("Album"), join(vec![a.album.clone(), year(&a.year).to_string()], " · ")),
         (tr("Song number"), number),
         (tr("Genre"), a.genre.clone()),
         (tr("Sound"), join(sound, " · ")),
@@ -54,17 +54,25 @@ pub fn facts(st: &State) -> Vec<(&'static str, String)> {
     ];
     all.into_iter().filter(|f| !f.1.trim().is_empty()).collect()
 }
-/// A window of whatever plays.
-fn player_window(st: &State) -> Option<isize> {
+/// The year of a date, however it is written.
+fn year(date: &str) -> &str {
+    date.split(|c: char| !c.is_ascii_digit()).find(|p| p.len() == 4).unwrap_or(date)
+}
+/// What brings the player to the front. One that has hidden itself at the side of the screen or next to the clock has no
+/// window in the list; it is called as if it was started again then.
+fn to_player(st: &State) -> Option<Act> {
     let app = &st.track.as_ref()?.app;
     let own = |id: &String| id.eq_ignore_ascii_case(app) || st.app(id).is_some_and(|a| a.target.eq_ignore_ascii_case(app));
-    st.wins.iter().find(|w| st.owner.get(&w.hwnd).is_some_and(own)).map(|w| w.hwnd)
+    st.wins.iter().find(|w| st.owner.get(&w.hwnd).is_some_and(own)).map(|w| Act::Window(w.hwnd)).or_else(|| {
+        let known = st.apps.iter().find(|a| own(&a.id)).map(|a| a.id.clone());
+        known.or_else(|| app.contains(":\\").then(|| app.clone())).map(Act::Launch)
+    })
 }
 fn has_file(st: &State) -> bool {
     st.track.as_ref().is_some_and(|t| t.about.file.contains(":\\") || t.about.file.starts_with(r"\\"))
 }
 fn more_height(st: &State) -> f32 {
-    let keys = if has_file(st) || player_window(st).is_some() { KEYS } else { 0.0 };
+    let keys = if has_file(st) || to_player(st).is_some() { KEYS } else { 0.0 };
     10.0 + facts(st).len() as f32 * FACT + keys
 }
 fn more(ui: &mut Ui, mut a: Rect) {
@@ -84,8 +92,8 @@ fn more(ui: &mut Ui, mut a: Rect) {
         ui.button(keys.cut_left(w), None, label, Kind::Normal, act);
         keys.cut_left(8.0);
     };
-    if let Some(h) = player_window(st) {
-        key(tr("Open the player"), Act::Window(h));
+    if let Some(act) = to_player(st) {
+        key(tr("Open the player"), act);
     }
     if has_file(st) {
         key(tr("Show in folder"), Act::Reveal(st.track.as_ref().unwrap().about.file.clone()));
@@ -205,5 +213,28 @@ fn tray(ui: &mut Ui, mut a: Rect) {
             ui.p.text(t, rect(r.x, r.y + 50.0 + i as f32 * 15.0, r.w, 16.0), Ui::style(11.0, 400, c.text, Align::Center));
         }
         ui.icon_small(rect(r.right() - 20.0, r.y + 4.0, 16.0, 16.0), g::CLOSE, tr("Take off the tray"), Act::TopRemove(f.clone()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_the_year() {
+        for (date, y) in [("2007/01/01", "2007"), ("01-02-2007", "2007"), ("2017", "2017"), ("", ""), ("spring", "spring")] {
+            assert_eq!(year(date), y);
+        }
+    }
+    #[test]
+    fn the_player_can_always_be_called() {
+        let mut st = crate::render::demo(true, None, None);
+        let exe = r"C:\Program Files\AIMP\AIMP.exe";
+        st.track.as_mut().unwrap().app = exe.into();
+        assert!(matches!(to_player(&st), Some(Act::Launch(p)) if p == exe), "hidden, so without a window");
+        let h = st.wins[0].hwnd;
+        st.owner.insert(h, exe.to_lowercase());
+        assert!(matches!(to_player(&st), Some(Act::Window(w)) if w == h));
+        st.track.as_mut().unwrap().app = "SomethingOnly.ASessionKnows".into();
+        assert!(to_player(&st).is_none());
     }
 }
