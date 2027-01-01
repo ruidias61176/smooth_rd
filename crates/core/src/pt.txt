@@ -730,3 +730,4 @@ files = ficheiros
 Ready = Pronto
 Ring around the browser = Anel à volta do browser
 Fills while it downloads a file; also around its group = Enche-se durante uma transferência; também à volta do grupo dele
+Properties = Propriedades

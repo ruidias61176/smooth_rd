@@ -736,13 +736,15 @@ fn preview(v: &mut V, r: Rect) {
         v.p.text(&text, rect(a.x, a.y + 60.0, a.w, 60.0), t);
         return;
     };
-    let keys = a.cut_bottom(96.0);
-    let pic = a.cut_top((a.h * 0.52).clamp(120.0, 320.0));
+    let keys = a.cut_bottom(148.0);
+    let key = format!("{path}|{}", e.changed);
+    let seen = m.peek.as_ref().filter(|p| p.0 == key).and_then(|p| p.1.as_ref());
+    // An icon needs less room than a page, which leaves more for what there is to read.
+    let pic = a.cut_top(if matches!(seen, Some(Seen::Picture(_) | Seen::Text(_))) { (a.h * 0.46).clamp(110.0, 320.0) } else { 130.0 });
     if e.folder {
         v.folder(pic.center(110.0, 88.0), &path, e.marked, v.folder_colour(&path));
     } else {
-        let key = format!("{path}|{}", e.changed);
-        match m.peek.as_ref().filter(|p| p.0 == key).and_then(|p| p.1.as_ref()) {
+        match seen {
             Some(Seen::Picture(b)) => {
                 // Pages and pictures with rounded corners; the frame has their shape.
                 let k = (pic.w / b.w as f32).min(pic.h / b.h as f32).min(2.0);
@@ -782,15 +784,22 @@ fn preview(v: &mut V, r: Rect) {
     if e.away {
         lines.push((tr("Where"), tr("Only in the cloud").into()));
     }
-    for (k, x) in lines {
-        let r = a.cut_top(24.0);
-        v.text(k, rect(r.x, r.y, 84.0, r.h), 13.0, 400, c.dim);
-        v.text(&x, rect(r.x + 84.0, r.y, r.w - 84.0, r.h), 13.0, 400, c.text);
+    let more = if m.facts.0 == key { &m.facts.1[..] } else { &[] };
+    // The last ones are left out where there is no room: all of them are under the button.
+    for (k, x) in lines.iter().map(|(k, x)| (*k, x)).chain(more.iter().map(|(k, x)| (k.as_str(), x))) {
+        if a.h < 22.0 {
+            break;
+        }
+        let r = a.cut_top(22.0);
+        v.text(k, rect(r.x, r.y, 92.0, r.h), 12.5, 400, c.dim);
+        v.text(x, rect(r.x + 98.0, r.y, r.w - 98.0, r.h), 12.5, 400, c.text);
     }
     let mut k = keys;
     v.button(k.cut_top(42.0), tr("Open"), true, Hit::Open);
     k.cut_top(10.0);
     v.button(k.cut_top(42.0), tr("Pin to the bar"), false, Hit::Pin);
+    k.cut_top(10.0);
+    v.button(k.cut_top(42.0), tr("Properties"), false, Hit::Properties);
 }
 
 /// `8 ficheiros, 1 selecionado, 248 KB`

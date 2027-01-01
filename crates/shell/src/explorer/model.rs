@@ -132,6 +132,7 @@ pub enum Hit {
     Sort(f::By),
     Open,
     Pin,
+    Properties,
     Stop,
     Undo,
     /// The name being changed.
@@ -205,6 +206,7 @@ pub struct Model {
     pub note: Option<Note>,
     pub cut: HashSet<String>,
     pub peek: Option<(String, Option<Seen>)>,
+    pub facts: (String, Vec<(String, String)>),
     pub pics: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<Vec<String>>,
     pub scroll: RefCell<HashMap<String, f32>>,
@@ -270,6 +272,7 @@ impl Model {
             note: None,
             cut: HashSet::new(),
             peek: None,
+            facts: Default::default(),
             pics: Default::default(),
             wanted: Default::default(),
             scroll: Default::default(),
@@ -755,6 +758,7 @@ impl Model {
                     });
                 }
             }
+            Msg::Facts(p, f) => self.facts = (p, f),
             Msg::Pic(k, p) => {
                 self.pics.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
             }
@@ -982,6 +986,10 @@ impl Model {
             Hit::Pin => {
                 let v = self.chosen();
                 self.after.push(After::Pin(v));
+            }
+            Hit::Properties => {
+                let v = self.chosen();
+                self.after.push(After::Properties(v));
             }
             Hit::Stop => {
                 if let Some(b) = &self.busy {

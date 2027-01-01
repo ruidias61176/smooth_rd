@@ -710,3 +710,4 @@ Waiting = Czeka
 Ready = Gotowe
 Ring around the browser = Pierścień wokół przeglądarki
 Fills while it downloads a file; also around its group = Wypełnia się podczas pobierania; także wokół grupy
+Properties = Właściwości

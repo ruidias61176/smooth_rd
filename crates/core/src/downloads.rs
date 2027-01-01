@@ -30,7 +30,7 @@ pub fn browser(id: &str) -> Option<&'static str> {
         return None;
     }
     let name = low.rsplit('\\').next().unwrap_or(&low);
-    let known = [("msedge", "Edge"), ("chrome", "Chrome"), ("brave", "Brave"), ("opera", "Opera"), ("firefox", "Firefox")];
+    let known = [("msedge", "Edge"), ("chrome", "Chrome"), ("brave", "Brave"), ("opera", "Opera"), ("comet", "Comet"), ("firefox", "Firefox")];
     known.iter().find(|k| name.starts_with(k.0)).map(|k| k.1)
 }
 /// How far all of them are together: `None` if there is none, `Some(None)` if nobody knows. Never quite there, as only the
@@ -69,8 +69,8 @@ mod tests {
     #[test]
     fn browsers_and_what_they_get() {
         assert_eq!(
-            ["MSEdge", r"C:\Program Files\Google\Chrome\Application\chrome.exe", "Brave.Default", "Firefox-308046B0AF4A39CB"].map(browser),
-            [Some("Edge"), Some("Chrome"), Some("Brave"), Some("Firefox")]
+            ["MSEdge", r"C:\Program Files\Google\Chrome\Application\chrome.exe", "Brave.Default", r"C:\P\Comet\Application\comet.exe", "Firefox-308046B0AF4A39CB"].map(browser),
+            [Some("Edge"), Some("Chrome"), Some("Brave"), Some("Comet"), Some("Firefox")]
         );
         assert_eq!(["Chrome._crx_abc", "Word", r"C:\chrome\notes.exe", "Some.App!Edge"].map(browser), [None; 4]);
         let t = |v: &[(u64, Option<u64>)]| together(v.iter().copied());

@@ -23,13 +23,15 @@ pub fn find(file: &str) -> Option<Noted> {
     if file.ends_with(".part") {
         return folders(&roaming.join(r"Mozilla\Firefox\Profiles")).find_map(|p| fox(&read(&p.join("downloads.json"))?, file));
     }
+    // Opera has a folder for each of its kinds, as Opera Air.
+    let opera = folders(&roaming.join("Opera Software")).map(|p| ("Opera", p));
     let homes = [
         ("Edge", local.join(r"Microsoft\Edge\User Data")),
         ("Chrome", local.join(r"Google\Chrome\User Data")),
         ("Brave", local.join(r"BraveSoftware\Brave-Browser\User Data")),
-        ("Opera", roaming.join(r"Opera Software\Opera Stable")),
+        ("Comet", local.join(r"Perplexity\Comet\User Data")),
     ];
-    homes.iter().find_map(|(from, home)| in_home(home, file).map(|(total, target)| Noted { from, total, target }))
+    homes.into_iter().chain(opera).find_map(|(from, home)| in_home(&home, file).map(|(total, target)| Noted { from, total, target }))
 }
 fn folders(of: &Path) -> impl Iterator<Item = PathBuf> {
     std::fs::read_dir(of).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir())

@@ -922,6 +922,8 @@ pub fn demo(p: &mut smooth_compose::Painter, name: &str, pal: smooth_core::color
     put(r"C:\Work\EV", vec![dir("Cheque-Formação", 3), dir("DGERT", 40), dir("EFA", 9), dir("LX2030", 0), dir("Madeira 2030", 2), dir("Moodle", 1)]);
     put(r"C:\Work\GAIAFORM", vec![dir("Certificados", 10), dir("Cronogramas", 18), file("GF_LX2030.xlsx", 231, 1), file("Lista de turmas.docx", 38, 17)]);
     put(at, lx);
+    let known = [("Autores", "Rui Dias"), ("Guardado por último por", "Rui Dias"), ("Data de criação", "03/09/2026 10:12"), ("Data de acesso", "01/01/2027 07:55"), ("Proprietário", "PC\\rui")];
+    m.facts = (format!(r"{at}\EV_LX2030.xlsx|{now}"), known.map(|(k, v)| (k.to_string(), v.to_string())).to_vec());
     m.add_tab(at);
     m.add_tab(r"C:\Users\a\Downloads");
     m.turn_to(0);

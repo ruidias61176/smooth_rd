@@ -39,6 +39,8 @@ pub enum Msg {
     Part(u64, f32),
     Done(u64, Op, Result<Option<Done>, String>),
     Peek(String, Peek),
+    /// What Windows knows about it.
+    Facts(String, Vec<(String, String)>),
     Pic(String, Option<Pixels>),
     /// A picture was chosen for this folder.
     Icon(String, String),
@@ -162,7 +164,9 @@ pub fn peeker(post: Post<Msg>) -> Sender<(String, Entry)> {
             }
             let (p, e) = x;
             let k = folder::peek(&p, &e, 900);
-            post(Msg::Peek(format!("{p}|{}", e.changed), k));
+            let key = format!("{p}|{}", e.changed);
+            post(Msg::Peek(key.clone(), k));
+            post(Msg::Facts(key, folder::facts(&p, &e)));
         }
     };
     let _ = std::thread::Builder::new().name("peek".into()).spawn(move || unsafe {

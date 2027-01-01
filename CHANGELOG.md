@@ -3,6 +3,16 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.5
+
+### Novo
+
+- No explorador, o painel da direita mostra **mais dados do ficheiro**: título, autor, páginas, dimensões, câmara, duração, versão, data de criação e proprietário, conforme o tipo. Há também um botão **Propriedades**, que abre as do Windows.
+
+### Corrigido
+
+- O anel à volta do browser reconhece o **Comet** e o **Opera Air**.
+
 ## 0.6.4
 
 ### Novo

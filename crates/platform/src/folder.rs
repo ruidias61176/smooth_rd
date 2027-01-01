@@ -264,6 +264,60 @@ pub fn peek(path: &str, e: &Entry, px: u32) -> Peek {
     }
     icon()
 }
+/// What else Windows knows about it, in its own words: who wrote it, how many pages or how long, the camera. Only what
+/// there is. Takes a while for some files.
+pub fn facts(path: &str, e: &Entry) -> Vec<(String, String)> {
+    use windows::Win32::UI::Shell::PropertiesSystem::*;
+    const ALL: [PCWSTR; 27] = [
+        w!("System.Title"),
+        w!("System.Author"),
+        w!("System.Document.LastAuthor"),
+        w!("System.Document.PageCount"),
+        w!("System.Document.SlideCount"),
+        w!("System.Document.WordCount"),
+        w!("System.Image.Dimensions"),
+        w!("System.Photo.DateTaken"),
+        w!("System.Photo.CameraModel"),
+        w!("System.Photo.FNumber"),
+        w!("System.Photo.ExposureTime"),
+        w!("System.Photo.ISOSpeed"),
+        w!("System.Music.Artist"),
+        w!("System.Music.AlbumTitle"),
+        w!("System.Media.Year"),
+        w!("System.Media.Duration"),
+        w!("System.Video.FrameWidth"),
+        w!("System.Video.FrameHeight"),
+        w!("System.Audio.EncodingBitrate"),
+        w!("System.FileDescription"),
+        w!("System.Company"),
+        w!("System.FileVersion"),
+        w!("System.Keywords"),
+        w!("System.Comment"),
+        w!("System.DateCreated"),
+        w!("System.DateAccessed"),
+        w!("System.FileOwner"),
+    ];
+    // To look into one that is elsewhere would fetch it.
+    let flags = if e.away || e.folder { GPS_FASTPROPERTIESONLY } else { GPS_BESTEFFORT };
+    let one = |s: &IPropertyStore, name: PCWSTR| -> Result<(String, String)> {
+        unsafe {
+            let mut k = Default::default();
+            PSGetPropertyKeyFromName(name, &mut k)?;
+            let v = s.GetValue(&k)?;
+            let mut d = std::ptr::null_mut();
+            PSGetPropertyDescription(&k, &IPropertyDescription::IID, &mut d)?;
+            let d = IPropertyDescription::from_raw(d);
+            Ok((take(d.GetDisplayName()?), take(d.FormatForDisplay(&v, PDFF_DEFAULT)?)))
+        }
+    };
+    // Dates come with marks for the direction of writing, which would show as boxes.
+    let plain = |s: String| s.chars().filter(|c| !matches!(c, '\u{200e}' | '\u{200f}')).map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().trim().to_string();
+    unsafe {
+        let store = SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(path), None).and_then(|i| i.GetPropertyStore::<IPropertyStore>(flags));
+        let Ok(s) = store else { return vec![] };
+        ALL.into_iter().filter_map(|n| one(&s, n).ok()).map(|(k, v)| (plain(k), plain(v))).filter(|f| !f.0.is_empty() && !f.1.is_empty()).collect()
+    }
+}
 /// Only what a program for this kind of file can draw, never its icon.
 fn thumbnail(path: &str, px: i32) -> Option<Pixels> {
     unsafe {
@@ -323,6 +377,20 @@ fn words(b: &[u8]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_knows_more_about_a_file() {
+        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        let p = std::env::temp_dir().join(format!("smooth-facts-{}.txt", std::process::id()));
+        std::fs::write(&p, "a").unwrap();
+        let path = p.to_string_lossy().into_owned();
+        let all = facts(&path, &one(&path).unwrap());
+        let _ = std::fs::remove_file(&p);
+        assert!(all.iter().all(|f| !f.0.is_empty() && !f.1.is_empty() && !f.1.contains('\u{200e}')));
+        // Wine knows nothing.
+        if cfg!(target_env = "msvc") {
+            assert!(!all.is_empty());
+        }
+    }
     #[test]
     fn reads_a_folder() {
         let d = std::env::temp_dir().join(format!("smooth-folder-{}", std::process::id()));
