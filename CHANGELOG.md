@@ -7,11 +7,16 @@ those who use Smooth: what they will notice, in plain words.
 
 ### Novo
 
+- **Ilha do topo**: fica escondida e desce no cimo do ecrã quando começa uma música, quando chega uma notificação, ou quando paras o rato a meio da margem de cima. Aí tens o leitor de música e o **tabuleiro de ficheiros**: arrastas ficheiros para lá e vais buscá-los mais tarde, um a um ou todos de uma vez. Os ficheiros não saem de onde estão. A música e as notificações deixam de aparecer na ilha do meio. Tudo se liga e desliga em Definições → Barra.
 - No explorador, o painel da direita mostra **mais dados do ficheiro**: título, autor, páginas, dimensões, câmara, duração, versão, data de criação e proprietário, conforme o tipo. Há também um botão **Propriedades**, que abre as do Windows.
 
 ### Corrigido
 
 - O anel à volta do browser reconhece o **Comet** e o **Opera Air**.
+
+### Créditos
+
+- A forma de a ilha do topo dar pelo rato sem estorvar os separadores do browser: ideia do "Windows All-in-One Utility" de rafatahmed210907 (GPL-3.0).
 
 ## 0.6.4
 

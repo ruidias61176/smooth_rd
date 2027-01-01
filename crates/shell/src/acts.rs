@@ -257,7 +257,7 @@ impl App {
                 }
             }
             Act::NoteOpen(id) => {
-                let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
+                let note = self.st.notes.iter().find(|n| n.id == id).or_else(|| [&self.st.toast, &self.st.high.note].into_iter().flatten().map(|t| &t.note).find(|n| n.id == id)).cloned();
                 self.dismiss(id);
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
@@ -270,7 +270,7 @@ impl App {
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
                 self.st.notes.clear();
-                self.st.toast = None;
+                (self.st.toast, self.st.high.note) = (None, None);
                 self.dirty |= topic::NOTES;
             }
             Act::CopyCode => {
@@ -420,6 +420,13 @@ impl App {
             Act::Export => crate::backup::export(&self.link, self.mine()),
             Act::Import => crate::backup::import(&self.link, self.mine()),
             Act::UndoImport => crate::backup::undo(&self.link, self.mine()),
+            Act::TopOpen => self.top_open(at.monitor),
+            Act::TopFile(p) => self.act(Act::Url(p), at),
+            Act::TopRemove(p) => self.top_remove(&[p]),
+            Act::TopEmpty => {
+                let all = self.st.high.files.clone();
+                self.top_remove(&all);
+            }
             Act::Fetched(p) => {
                 self.st.fetched.iter_mut().filter(|f| f.path == p).for_each(|f| f.until = None);
                 self.dirty |= topic::DOWNLOADS;
@@ -786,6 +793,9 @@ impl App {
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
             self.st.toast = None;
+        }
+        if self.st.high.note.as_ref().is_some_and(|t| t.note.id == id) {
+            self.st.high.note = None;
         }
         self.dirty |= topic::NOTES;
     }

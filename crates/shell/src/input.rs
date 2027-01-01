@@ -108,6 +108,9 @@ impl App {
         if matches!(self.grab, Grab::Window) {
             return self.haul();
         }
+        if matches!(self.grab, Grab::None) && self.top_touched(n, pos) {
+            return;
+        }
         self.at_the_edge(n);
         let (x, y) = self.screens[n].point(x, y);
         match &self.grab {
@@ -251,6 +254,9 @@ impl App {
             // Noticed.
             self.st.calling = false;
             self.dirty |= topic::PILL;
+        }
+        if matches!(hit, Some((_, Slot::Top, _))) {
+            self.after(Tick::Top, 160);
         }
         let was = std::mem::replace(&mut self.hover, hit);
         // Another surface than before: that one loses its highlight.
@@ -1259,6 +1265,14 @@ impl App {
 
     pub fn dragged(&mut self, h: isize, at: Option<(i32, i32)>, papers: bool) {
         let Some(n) = self.index(h) else { return };
+        if self.top_dragged(n, at) {
+            self.pinning(None);
+            if self.st.joining.take().is_some() {
+                self.hide_tip();
+                self.dirty |= topic::APPS;
+            }
+            return;
+        }
         match at {
             Some((x, y)) => {
                 self.at_the_edge(n);
@@ -1311,6 +1325,7 @@ impl App {
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
+        let Some(files) = self.top_dropped(files) else { return };
         let to = self.st.pinning;
         if let Some(key) = self.st.joining.take() {
             self.hide_tip();

@@ -27,6 +27,8 @@ use std::time::{Duration, Instant};
 /// Something that can be shown in a piece of glass.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
+    /// The island at the top of the screen.
+    Top(Face),
     Island(Island),
     Home,
     Start,
@@ -265,6 +267,11 @@ pub enum Act {
     ColorPicker,
     /// Take a screenshot: of a part, or of everything.
     Capture(bool),
+    /// The island at the top: open it, open a file of its tray, take that off, or all of them.
+    TopOpen,
+    TopFile(String),
+    TopRemove(String),
+    TopEmpty,
     /// Open what was downloaded, or show it where it is if that would start something.
     Fetched(String),
     /// Copy the words in a picture.
@@ -395,6 +402,51 @@ pub struct Shot {
     pub away: bool,
 }
 
+/// What the island at the top shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Face {
+    /// Files are being dragged there.
+    Drop,
+    Note,
+    /// Everything it has.
+    Full,
+    Song,
+}
+#[derive(Default)]
+pub struct Top {
+    pub note: Option<Toast>,
+    /// Until when the song is told of.
+    pub song: Option<Instant>,
+    /// The pointer has called it, on this screen, and it stays at least until then.
+    pub called: bool,
+    pub monitor: isize,
+    pub hold: Option<Instant>,
+    pub dropping: bool,
+    /// The tray: where the files are. They are not copied.
+    pub files: Vec<String>,
+}
+impl Top {
+    const MOST: usize = 60;
+    /// What is dragged out of it, among the numbers of the clipboard.
+    pub const ALL: u64 = u64::MAX;
+    pub fn take(i: usize) -> u64 {
+        Self::ALL - 1 - i as u64
+    }
+    pub fn taken(&self, id: u64) -> Option<Vec<String>> {
+        match Self::ALL - id {
+            0 => Some(self.files.clone()),
+            n if n <= Self::MOST as u64 => self.files.get(n as usize - 1).map(|f| vec![f.clone()]),
+            _ => None,
+        }
+    }
+    /// The newest first, each only once.
+    pub fn add(&mut self, files: Vec<String>) {
+        self.files.retain(|f| !files.contains(f));
+        self.files.splice(0..0, files);
+        self.files.truncate(Self::MOST);
+    }
+}
+
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
@@ -485,6 +537,7 @@ pub struct State {
     pub todos: Vec<Todo>,
     /// There is something to go back to after reading a backup.
     pub undo_import: bool,
+    pub high: Top,
     /// What browsers are getting, and what has come lately, the newest first.
     pub downloads: Vec<os::downloads::Download>,
     pub fetched: Vec<Fetched>,
@@ -599,6 +652,7 @@ impl State {
             found: Default::default(),
             shot_keys_taken: false,
             undo_import: false,
+            high: Top::default(),
             downloads: vec![],
             fetched: vec![],
             arrived: vec![],
@@ -790,7 +844,39 @@ impl State {
             own
         }
     }
+    /// Whether the island at the top is there for this.
+    pub fn top_has(&self, what: impl Fn(&smooth_core::config::TopCfg) -> bool) -> bool {
+        self.cfg.top.on && self.cfg.bar.edge == smooth_core::config::Edge::Bottom && what(&self.cfg.top)
+    }
+    pub fn top_song(&self) -> bool {
+        self.top_has(|t| t.music) && self.track.is_some()
+    }
+    pub fn top_files(&self) -> bool {
+        self.top_has(|t| t.files) && !self.high.files.is_empty()
+    }
+    pub fn top_has_something(&self) -> bool {
+        self.top_song() || self.top_files()
+    }
+    /// What it shows, the first that applies, and on which screen.
+    pub fn top_face(&self) -> Option<(Face, isize)> {
+        let (t, now) = (&self.high, Instant::now());
+        if !self.top_has(|_| true) {
+            None
+        } else if t.dropping {
+            Some((Face::Drop, t.monitor))
+        } else if t.note.as_ref().is_some_and(|n| n.until > now) {
+            Some((Face::Note, self.main))
+        } else if t.called && self.top_has_something() {
+            Some((Face::Full, t.monitor))
+        } else if self.top_song() && self.track.as_ref().is_some_and(|t| t.playing) && (self.cfg.top.stay || t.song.is_some_and(|s| s > now)) {
+            Some((Face::Song, self.main))
+        } else {
+            None
+        }
+    }
     pub fn pill(&self) -> Pill {
+        // It would be there twice.
+        let music = !self.top_has(|t| t.music);
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
@@ -808,13 +894,13 @@ impl State {
         } else if let Some(i) = self.next_event().filter(|i| self.events[*i].start <= self.now + 120 && !self.events[*i].link.is_empty()) {
             // Whoever is about to join something needs the button more than the music.
             Pill::Next(i)
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+        } else if music && self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
         } else if !self.busy_agents().is_empty() {
             Pill::Agents
-        } else if self.track.is_some() {
+        } else if music && self.track.is_some() {
             Pill::Media
         } else {
             Pill::Idle
@@ -915,6 +1001,26 @@ mod tests {
         assert_eq!((st.loading(&key), st.loading("MSEdge")), (None, Some(Some(1.0))));
         st.cfg.bar.download_ring = false;
         assert_eq!(st.loading("MSEdge"), None);
+    }
+    #[test]
+    fn the_island_at_the_top_tells_one_thing_at_a_time() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, tongue: Default::default(), accent: None });
+        let face = |st: &State| st.top_face().map(|f| f.0);
+        let later = Instant::now() + std::time::Duration::from_secs(60);
+        assert_eq!(face(&st), None);
+        st.high.called = true;
+        assert_eq!(face(&st), None, "nothing to show");
+        st.high.add(vec!["a".into(), "b".into()]);
+        st.high.add(vec!["c".into(), "a".into()]);
+        assert_eq!((face(&st), st.high.files.join("")), (Some(Face::Full), "cab".into()));
+        assert_eq!((st.high.taken(Top::ALL).map(|f| f.len()), st.high.taken(Top::take(1)), st.high.taken(Top::take(3)), st.high.taken(7)), (Some(3), Some(vec!["a".into()]), None, None));
+        let note = os::notify::Note { id: 1, app: "App".into(), aumid: String::new(), title: "T".into(), body: String::new(), at: 0, face: None, link: None };
+        st.high.note = Some(Toast { note, until: later, to: To::Sender });
+        assert_eq!(face(&st), Some(Face::Note));
+        st.high.dropping = true;
+        assert_eq!(face(&st), Some(Face::Drop));
+        st.cfg.bar.edge = smooth_core::config::Edge::Top;
+        assert_eq!(face(&st), None, "the bar is there");
     }
     #[test]
     fn what_takes_things_in_has_a_name() {

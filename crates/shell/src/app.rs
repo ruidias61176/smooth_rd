@@ -38,6 +38,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
     Minute,
+    /// Is the island at the top still wanted, and is something still dragged there?
+    Top,
+    TopDrop,
     /// The bar has told of a download for long enough.
     Fetched,
     Second,
@@ -165,6 +168,7 @@ pub struct App {
     pub dirty: u32,
     timers: Vec<(Tick, Instant)>,
     pub unsaved: Unsaved,
+    pub edge: crate::top::Edge,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
@@ -294,6 +298,7 @@ impl App {
             dirty: topic::ALL,
             timers: vec![],
             unsaved: Unsaved::default(),
+            edge: Default::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
@@ -348,6 +353,7 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
+        a.load_tray();
         os::downloads::watch(a.link.post(Msg::Download));
         a.refresh_apps();
         jobs::bin(&a.link);
@@ -449,6 +455,7 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
+        self.shown.top = self.top_now();
         let mut failed = false;
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
@@ -510,7 +517,7 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
+        let home = self.shows_player();
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
@@ -521,7 +528,14 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        let ends = [
+            self.st.volume_until,
+            self.st.toast.as_ref().map(|t| t.until),
+            self.st.code.as_ref().map(|c| c.until),
+            self.st.shot.map(|s| s.until),
+            self.st.high.note.as_ref().map(|t| t.until),
+            self.st.high.song,
+        ];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -540,6 +554,10 @@ impl App {
         }
     }
 
+    /// Is the progress of the song to be seen?
+    fn shows_player(&self) -> bool {
+        self.panel() == Some(&What::Home) || matches!(self.shown.top, Some((Face::Full, _)))
+    }
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Minute => {
@@ -555,7 +573,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.shows_player() { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let top = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -570,6 +588,9 @@ impl App {
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
                     self.st.toast = None;
                 }
+                if self.st.high.note.as_ref().is_some_and(|t| t.until <= now) {
+                    self.st.high.note = None;
+                }
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
                     self.st.code = None;
                     if self.soft && self.panel() == Some(&What::Code) {
@@ -577,8 +598,10 @@ impl App {
                     }
                 }
                 self.shot_expires();
-                self.dirty |= topic::PILL | topic::NOTES;
+                self.dirty |= topic::PILL | topic::NOTES | topic::TOP;
             }
+            Tick::Top => self.top_look(),
+            Tick::TopDrop => self.top_drop_ends(),
             Tick::Paste => self.go_on_pasting(),
             Tick::Land => self.land(),
             Tick::Level => self.level(),
@@ -927,8 +950,10 @@ impl App {
                     }
                     None => st.cover = None,
                 }
+                let was = st.track.as_ref().map(|t| (format!("{}\n{}", t.title, t.artist), t.playing));
                 st.track = t;
                 self.dirty |= topic::MEDIA;
+                self.top_heard(was);
             }
             Msg::Levels(v) => {
                 st.levels = v;
@@ -1876,7 +1901,12 @@ impl App {
             }
         }
         if self.st.cfg.alerts.in_pill && !self.quiet() {
-            self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
+            let t = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
+            if self.st.top_has(|t| t.notes) {
+                self.st.high.note = t;
+            } else {
+                self.st.toast = t;
+            }
             self.dirty |= topic::NOTES;
         }
     }

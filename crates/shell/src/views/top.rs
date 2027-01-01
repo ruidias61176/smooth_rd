@@ -1,0 +1,130 @@
+//! The island at the top of the screen: what is playing, what just came in, and files put down there for a while.
+use super::bar::{music_color, short};
+use super::home::media;
+use crate::state::*;
+use crate::ui::*;
+use smooth_compose::painter::{Align, Shared};
+use smooth_core::i18n::{plural, tr};
+use smooth_core::{rect, Rect};
+
+const PAD: f32 = 12.0;
+const W: f32 = 404.0;
+const PLAYER: f32 = 116.0;
+/// A file in the tray, and how many there are in a row and shown at all.
+const TILE: (f32, f32) = (76.0, 78.0);
+const ROW: usize = 5;
+const MOST: usize = 10;
+const HEAD: f32 = 32.0;
+
+fn rows(n: usize) -> f32 {
+    n.min(MOST).div_ceil(ROW) as f32
+}
+fn note_body(t: &Toast) -> String {
+    let b = t.note.body.replace('\n', " · ");
+    if b.is_empty() {
+        t.note.app.clone()
+    } else {
+        b
+    }
+}
+
+pub fn size(st: &State, sh: &Shared, f: Face) -> (f32, f32) {
+    let wide = |s: &str, size, weight| sh.measure(s, size, weight, None).0;
+    match f {
+        Face::Song => {
+            let w = st.track.as_ref().map_or(0.0, |t| wide(&t.title, 13.0, 600).max(wide(&t.artist, 11.5, 400)));
+            (8.0 + 30.0 + 10.0 + w.clamp(90.0, 250.0).ceil() + 2.0 + 14.0 + 26.0 + 16.0, 46.0)
+        }
+        Face::Note => {
+            let w = st.high.note.as_ref().map_or(0.0, |t| wide(&t.note.title, 13.5, 600).max(wide(&note_body(t), 12.5, 400)));
+            (16.0 + 34.0 + 12.0 + w.clamp(170.0, 360.0).ceil() + 2.0 + 8.0 + 28.0 + 12.0, 60.0)
+        }
+        Face::Drop => (320.0, 104.0),
+        Face::Full => {
+            let (song, files) = (st.top_song(), st.top_files());
+            let tray = if files { HEAD + rows(st.high.files.len()) * TILE.1 } else { 0.0 };
+            (W, PAD * 2.0 + if song { PLAYER } else { 0.0 } + if song && files { 8.0 } else { 0.0 } + tray)
+        }
+    }
+}
+
+pub fn draw(ui: &mut Ui, f: Face) {
+    let (st, c) = (ui.st, ui.c);
+    let a = ui.p.area();
+    match f {
+        Face::Song => {
+            let Some(t) = &st.track else { return };
+            ui.spot(a, &format!("{} – {}", t.title, t.artist), a.h / 2.0, Act::TopOpen);
+            let pic = rect(8.0, 8.0, 30.0, 30.0);
+            match &st.cover {
+                Some(k) => ui.p.image(&k.1, pic, 9.0, 1.0),
+                None => ui.picture(&IconRef::App(t.app.clone()), pic),
+            }
+            let r = rect(48.0, 0.0, a.w - 48.0 - 56.0, a.h);
+            if t.artist.is_empty() {
+                ui.text(&t.title, r, 13.0, 600, c.text);
+            } else {
+                ui.text(&t.title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
+                ui.text(&t.artist, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
+            }
+            ui.out.wave = Some((rect(a.w - 42.0, 13.0, 26.0, 20.0), music_color(st)));
+        }
+        Face::Note => {
+            let Some(t) = &st.high.note else { return };
+            let n = &t.note;
+            ui.spot(a, &format!("{}: {}. {}", n.app, n.title, n.body), 24.0, Act::NoteOpen(n.id));
+            ui.sender(n, rect(16.0, 13.0, 34.0, 34.0));
+            let r = rect(62.0, 0.0, a.w - 62.0 - 48.0, a.h);
+            ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
+            ui.text(&note_body(t), rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
+            ui.icon_button(rect(a.w - 40.0, 16.0, 28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+        }
+        Face::Drop => {
+            let r = a.inset(10.0, 10.0);
+            ui.p.fill(r, 18.0, c.accent.alpha(0.14));
+            ui.p.stroke(r, 18.0, 1.5, c.accent.alpha(0.7));
+            ui.p.icon(g::DOWNLOAD, rect(r.x, r.y + 16.0, r.w, 24.0), 20.0, c.accent);
+            ui.center(tr("Drop here to keep for later"), rect(r.x, r.y + 48.0, r.w, 20.0), 13.0, 600, c.text);
+        }
+        Face::Full => {
+            let mut a = a.inset(PAD, PAD);
+            if st.top_song() {
+                media(ui, a.cut_top(PLAYER));
+                a.cut_top(8.0);
+            }
+            if st.top_files() {
+                tray(ui, a);
+            }
+        }
+    }
+}
+
+fn tray(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let all = &st.high.files;
+    let mut head = a.cut_top(HEAD);
+    ui.icon_button(head.cut_right(28.0).center(26.0, 26.0), g::CLOSE, tr("Empty the tray"), Act::TopEmpty).tip = Some(tr("Empty the tray").into());
+    if all.len() > 1 {
+        // The whole lot in one go.
+        let label = tr("Drag all");
+        let w = ui.p.measure(label, 12.0, 600) + 24.0;
+        let r = head.cut_right(w + 6.0);
+        ui.button(rect(r.x, r.y + 3.0, w, 24.0), None, label, Kind::Normal, Act::None).take = Some(Top::ALL);
+    }
+    head.cut_left(4.0);
+    ui.text(&plural(all.len() as u64, "file", "files", ["plik", "pliki", "plików"]), head, 12.5, 600, c.dim);
+    for (i, f) in all.iter().enumerate().take(MOST) {
+        let r = rect(a.x + (i % ROW) as f32 * TILE.0, a.y + (i / ROW) as f32 * TILE.1, TILE.0, TILE.1);
+        let name = smooth_core::folders::name(f);
+        if i + 1 == MOST && all.len() > MOST {
+            ui.center(&format!("+{}", all.len() - MOST + 1), r, 15.0, 600, c.dim);
+            return;
+        }
+        let s = ui.spot(r.inset(2.0, 2.0), name, 14.0, Act::TopFile(f.clone()));
+        s.take = Some(Top::take(i));
+        s.tip = Some(name.into());
+        ui.picture(&IconRef::File(f.clone()), rect(r.cx() - 18.0, r.y + 9.0, 36.0, 36.0));
+        ui.p.text(&short(name, 11), rect(r.x + 3.0, r.y + 50.0, r.w - 6.0, 18.0), Ui::style(11.0, 400, c.text, Align::Center));
+        ui.icon_small(rect(r.right() - 20.0, r.y + 4.0, 16.0, 16.0), g::CLOSE, tr("Take off the tray"), Act::TopRemove(f.clone()));
+    }
+}

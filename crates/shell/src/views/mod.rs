@@ -7,6 +7,7 @@ pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
+pub mod top;
 pub mod update;
 pub mod welcome;
 pub mod widgets;
@@ -41,7 +42,8 @@ pub mod topic {
     pub const PILL: u32 = 1 << 21;
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
-    pub const DOWNLOADS: u32 = 1 << 24;
+    pub const DOWNLOADS: u32 = 1 << 25;
+    pub const TOP: u32 = 1 << 26;
     pub const PLAYERS: u32 = 1 << 24;
     pub const ALL: u32 = u32::MAX;
 }
@@ -53,6 +55,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Home => tr("Home").into(),
         What::Start => tr("Start").into(),
         What::Code => tr("Login code").into(),
+        What::Top(_) => tr("Island at the top").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
         What::Update => tr("New version").into(),
@@ -91,6 +94,7 @@ pub fn topics(w: &What) -> u32 {
         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
+        What::Top(_) => TOP | MEDIA | NOTES | ICONS | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
@@ -148,6 +152,14 @@ pub fn key(st: &State, w: &What) -> Key {
             String::new(),
         ),
         What::Island(i) => (format!("{i:?}"), String::new()),
+        What::Top(f) => (
+            match f {
+                Face::Song => format!("song{}", st.track.as_ref().map_or("", |t| t.title.as_str())),
+                Face::Note => st.high.note.as_ref().map_or(String::new(), |t| format!("note{}{}", t.note.id, t.note.title)),
+                f => format!("{f:?}"),
+            },
+            String::new(),
+        ),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
@@ -167,6 +179,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Home => home::size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Code => bar::CODE_SIZE,
+        What::Top(f) => top::size(st, sh, *f),
         What::Clips => clips::size(ctx),
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
@@ -193,7 +206,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 /// Corner radius of the glass.
 pub fn radius(w: &What, h: f32) -> f32 {
     match w {
-        What::Island(_) => (h / 2.0).min(24.0),
+        What::Island(_) | What::Top(_) => (h / 2.0).min(24.0),
         What::Menu(_) => 18.0,
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
@@ -211,6 +224,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Home => home::draw(ui),
         What::Start => start::draw(ui),
         What::Code => bar::code(ui),
+        What::Top(f) => top::draw(ui, *f),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),

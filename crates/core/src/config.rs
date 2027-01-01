@@ -176,6 +176,26 @@ pub struct Config {
     pub ai: Ai,
     pub files: Files,
     pub desk: Desk,
+    pub top: TopCfg,
+}
+
+/// The island at the top of the screen. Only while the bar is at the bottom.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TopCfg {
+    pub on: bool,
+    /// What is playing: told of there instead of in the pill.
+    pub music: bool,
+    /// As long as it plays, not only when a song begins.
+    pub stay: bool,
+    pub notes: bool,
+    /// Files can be put down there.
+    pub files: bool,
+}
+impl Default for TopCfg {
+    fn default() -> Self {
+        Self { on: true, music: true, stay: false, notes: true, files: true }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -616,6 +636,7 @@ impl Config {
             weather: section(&t, "weather"),
             search: section(&t, "search"),
             alerts: section(&t, "alerts"),
+            top: section(&t, "top"),
             shots: section(&t, "shots"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),

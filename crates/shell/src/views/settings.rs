@@ -350,6 +350,21 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
+            l.section(tr("Island at the top"));
+            let t = &cfg.top;
+            if cfg.bar.edge == Edge::Top {
+                l.note(tr("It needs the bar at the bottom of the screen."));
+            } else {
+                l.toggle(tr("Island at the top"), tr("Comes down when there is something to tell, or when the pointer rests in the middle of the upper edge"), t.on, |c| c.top.on ^= true);
+            }
+            if t.on && cfg.bar.edge == Edge::Bottom {
+                l.toggle(tr("Music"), tr("Instead of in the pill"), t.music, |c| c.top.music ^= true);
+                if t.music {
+                    l.toggle(tr("Stays while it plays"), tr("Otherwise only for a moment when a song begins"), t.stay, |c| c.top.stay ^= true);
+                }
+                l.toggle(tr("Notifications"), tr("Instead of in the pill"), t.notes, |c| c.top.notes ^= true);
+                l.toggle(tr("Tray for files"), tr("Drag files to the middle of the upper edge, and take them out again later"), t.files, |c| c.top.files ^= true);
+            }
             l.section(tr("Apps"));
             l.toggle(tr("Folders open in Smooth"), tr("In its own file window instead of Explorer"), cfg.files.own, |c| c.files.own ^= true);
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);

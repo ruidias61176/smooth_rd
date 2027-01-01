@@ -265,6 +265,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.icon(glyph, r, 15.0, self.c.dim);
         self.spot(r, label, r.h / 2.0, act)
     }
+    /// One for a corner.
+    pub fn icon_small(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
+        self.p.icon(glyph, r, 8.0, self.c.dim);
+        self.spot(r, label, r.h / 2.0, act)
+    }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {
             Kind::Primary => (self.c.accent, self.c.on_accent),

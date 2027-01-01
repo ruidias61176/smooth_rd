@@ -33,6 +33,8 @@ pub struct Pasting {
 /// On the pointer, on its way into another program.
 pub struct Taking {
     id: u64,
+    /// Files that leave the tray once somebody has taken them.
+    tray: Vec<String>,
     /// What hangs on the pointer, and how large.
     look: Rc<Bitmap>,
     pub size: (f32, f32),
@@ -430,7 +432,15 @@ impl App {
     // Dragging it into another program.
 
     pub fn take_out(&mut self, id: u64, scale: f32) {
-        let Some(item) = self.st.stash.get(id).cloned() else { return };
+        // Files of the tray are no part of the clipboard, but go the same way.
+        let tray = self.st.high.taken(id);
+        let of_tray = tray.clone().and_then(|f| {
+            let mut s = smooth_core::stash::Stash::default();
+            let there: Vec<String> = f.into_iter().filter(|f| std::path::Path::new(f).exists()).collect();
+            s.push(StashKind::Files(there.clone()), 0, None);
+            s.items.pop().filter(|_| !there.is_empty())
+        });
+        let Some(item) = (if tray.is_some() { of_tray } else { self.st.stash.get(id).cloned() }) else { return };
         let load = match &item.kind {
             StashKind::Text(t) | StashKind::Code { code: t, .. } => Load::Text(t.clone()),
             StashKind::Files(f) => Load::Files(f.clone()),
@@ -476,7 +486,7 @@ impl App {
             self.stop_flight();
             self.dirty |= topic::PILL;
         }
-        self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: self.pointer(), when: Instant::now(), speed: 0.0, lean: 0.0 });
+        self.taking = Some(Taking { id, tray: tray.unwrap_or_default(), look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: self.pointer(), when: Instant::now(), speed: 0.0, lean: 0.0 });
         self.aside();
         self.hang();
         if self.run.hands_off || !take::start(&self.link, load) {
@@ -519,6 +529,9 @@ impl App {
     /// It was let go of, over a program that took it or not.
     pub fn taken(&mut self, yes: bool) {
         let Some(t) = self.taking.take() else { return };
+        if yes && !t.tray.is_empty() {
+            self.top_remove(&t.tray);
+        }
         self.cancel(Tick::Level);
         let shot = self.st.shot.filter(|s| s.id == t.id);
         // A screenshot nobody wanted returns to the pill.
