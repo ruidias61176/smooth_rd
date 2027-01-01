@@ -414,6 +414,8 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Clock"), "", cfg.desk.clock, |c| c.desk.clock ^= true);
             l.toggle(tr("Date"), "", cfg.desk.date, |c| c.desk.date ^= true);
             l.toggle(tr("Year"), "", cfg.desk.year, |c| c.desk.year ^= true);
+            let sub = if cfg.weather.town.is_some() { "" } else { tr("Needs a town, under Weather and accounts") };
+            l.toggle(tr("Weather"), sub, cfg.desk.weather, |c| c.desk.weather ^= true);
             l.toggle(tr("Next events"), "", cfg.desk.agenda, |c| c.desk.agenda ^= true);
             l.toggle(tr("To do"), tr("A click ticks it off"), cfg.desk.todo, |c| c.desk.todo ^= true);
             l.section(tr("Appearance"));

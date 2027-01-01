@@ -456,6 +456,8 @@ pub struct Desk {
     pub clock: bool,
     pub date: bool,
     pub year: bool,
+    /// Only once a town is chosen.
+    pub weather: bool,
     pub agenda: bool,
     pub todo: bool,
 }
@@ -474,6 +476,7 @@ impl Default for Desk {
             clock: true,
             date: true,
             year: true,
+            weather: true,
             agenda: true,
             todo: true,
         }

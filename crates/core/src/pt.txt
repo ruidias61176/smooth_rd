@@ -765,3 +765,6 @@ The chosen window in the middle, the others turned aside = A janela escolhida ao
 Style of Alt+Tab = Estilo do Alt+Tab
 Reflections = Reflexos
 The windows shine in the floor = As janelas refletem-se no chão
+high {} · low {} = máx. {} · mín. {}
+Agenda = Agenda
+Needs a town, under Weather and accounts = Precisa de uma localidade, em Meteorologia e contas

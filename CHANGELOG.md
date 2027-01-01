@@ -5,6 +5,11 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.6.7
 
+### Novo
+
+- O relógio do Ambiente de Trabalho mostra a **meteorologia** por baixo da data; um clique abre a previsão. Pode ser desligada nas Definições.
+- Os próximos eventos têm o título **AGENDA**, como as tarefas.
+
 ### Corrigido
 
 - Na ilha do topo, o botão **Abrir o leitor** aparece mesmo quando o leitor está escondido, de lado ou junto ao relógio, e chama-o.

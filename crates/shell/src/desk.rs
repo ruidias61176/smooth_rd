@@ -1,7 +1,9 @@
 //! The clock on the desktop, with the next events and what is to do. A window behind all the others.
 use crate::app::App;
 use crate::state::*;
+use crate::views::bar::{degrees, sky_glyph};
 use crate::views::home::level_colour;
+use crate::views::widgets::sky_name;
 use crate::win::{push, Ev};
 use smooth_compose::painter::Shared;
 use smooth_compose::{Align, Gfx, Layer, Painter, TextStyle};
@@ -35,6 +37,7 @@ pub enum Touch {
 #[derive(Clone, Debug, PartialEq)]
 enum Do {
     Home(Date),
+    Weather,
     Link(String),
     Tick(usize),
     /// All that is to do.
@@ -50,8 +53,10 @@ enum Look {
     Event(String),
     /// Whether it is done, and its priority.
     Todo(bool, u8),
-    /// Above the things to do, with a plus.
-    Section,
+    /// What the lines below are. With a plus, something can be added there.
+    Section(bool),
+    /// The sky as a picture, and how warm it is.
+    Sky(&'static str, String),
     Quiet,
 }
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +88,13 @@ fn lines(st: &State) -> Vec<Line> {
     if d.year {
         add(today.y.to_string(), Look::Year, 0.0, Do::Home(today));
     }
+    if let Some(w) = st.weather.as_ref().filter(|_| d.weather) {
+        let mut text = sky_name(w.sky).to_string();
+        if let Some((_, low, high, _)) = w.days.iter().find(|x| x.0 == today) {
+            text += &format!(" · {}", tr("high {} · low {}").replacen("{}", &degrees(st, *high), 1).replacen("{}", &degrees(st, *low), 1));
+        }
+        add(text, Look::Sky(sky_glyph(w.sky, w.day), degrees(st, w.temp)), 6.0, Do::Weather);
+    }
     if d.agenda {
         let mut n = 0;
         for day in [today, today.add(1)] {
@@ -99,14 +111,17 @@ fn lines(st: &State) -> Vec<Line> {
                     at = tr("today").into();
                 }
                 let act = if e.link.is_empty() { Do::Home(day) } else { Do::Link(e.link.clone()) };
-                add(e.title.clone(), Look::Event(at), if n == 0 { 12.0 } else { 0.0 }, act);
+                if n == 0 {
+                    add(tr("Agenda").to_uppercase(), Look::Section(false), 16.0, Do::Home(today));
+                }
+                add(e.title.clone(), Look::Event(at), 0.0, act);
                 n += 1;
             }
         }
     }
     if d.todo {
         let open: Vec<usize> = smooth_core::store::todo_order(&st.todos, st.cfg.home.todo_by).into_iter().filter(|i| !st.todos[*i].done || st.todos[*i].day == today).collect();
-        add(tr("To do").to_uppercase(), Look::Section, 22.0, Do::Add);
+        add(tr("To do").to_uppercase(), Look::Section(true), 16.0, Do::Add);
         for i in open.iter().take(TODOS) {
             let t = &st.todos[*i];
             add(t.text.clone(), Look::Todo(t.done, t.level), 0.0, Do::Tick(*i));
@@ -123,7 +138,8 @@ fn height(l: &Look) -> f32 {
         Look::Big => 76.0,
         Look::Head => 28.0,
         Look::Year => 26.0,
-        Look::Section => 30.0,
+        Look::Section(_) => 30.0,
+        Look::Sky(..) => 28.0,
         _ => 25.0,
     }
 }
@@ -137,7 +153,8 @@ fn size(st: &State, sh: &Shared, v: &[Line]) -> (f32, f32) {
         Look::Event(at) => small(at) + 10.0 + small(&l.text),
         Look::Todo(..) => 24.0 + small(&l.text),
         Look::Quiet => small(&l.text),
-        Look::Section => small(&l.text) + 26.0,
+        Look::Section(plus) => small(&l.text) + if *plus { 26.0 } else { 0.0 },
+        Look::Sky(sky, warm) => sh.measure(sky, 17.0, 400, None).0 + sh.measure(warm, 17.0, 600, None).0 + 16.0 + small(&l.text),
     });
     let w = w.fold(120.0, f32::max).min(420.0) + 2.0 * PAD + 4.0;
     let h = v.iter().map(|l| l.gap + height(&l.look)).sum::<f32>() + 2.0 * PAD;
@@ -199,7 +216,15 @@ fn draw(p: &mut Painter, st: &State, v: &[Line]) -> Vec<(Rect, Do)> {
             Look::Head => write(p, &d.font, &l.text, r, 21.0, 500, ink, align),
             Look::Year => write(p, &d.font, &l.text, r, 21.0, 500, ink.alpha(0.6), align),
             Look::Quiet => write(p, "", &l.text, r, SMALL, 400, ink.alpha(0.6), align),
-            Look::Section => {
+            Look::Section(false) => write(p, "", &l.text, r, 13.0, 700, ink.alpha(0.8), align),
+            Look::Sky(sky, warm) => {
+                let (a, b) = (p.measure(sky, 17.0 * k, 400) + 7.0 * k, p.measure(warm, 17.0 * k, 600) + 9.0 * k);
+                let x = start(a + b + wide(p, &l.text) + 2.0);
+                p.text(sky, rect(x, r.y, a, r.h), TextStyle { size: 17.0 * k, weight: 400, align: Align::Left, color: ink, wrap: false });
+                write(p, "", warm, rect(x + a, r.y, b, r.h), 17.0, 600, ink, Align::Left);
+                write(p, "", &l.text, rect(x + a + b, r.y, r.right() - x - a - b, r.h), SMALL, 500, ink.alpha(0.85), Align::Left);
+            }
+            Look::Section(true) => {
                 let first = p.measure(&l.text, 13.0 * k, 700) + 8.0 * k;
                 let x = start(first + 18.0 * k);
                 write(p, "", &l.text, rect(x, r.y, first, r.h), 13.0, 700, ink.alpha(0.8), Align::Left);
@@ -443,6 +468,7 @@ impl App {
                         self.st.day = day;
                         self.open(What::Home, None, None);
                     }
+                    Do::Weather => self.open(What::Weather, None, None),
                     Do::Link(u) => {
                         smooth_platform::util::thread("open", move || {
                             smooth_platform::util::open(&u);
@@ -487,14 +513,18 @@ mod tests {
         st.todos = vec![todo("Water the plants", 0, false), todo("Send the invoice", 3, false), todo("Done", 0, true)];
         let v = lines(&st);
         let todos: Vec<&str> = v.iter().filter(|l| matches!(l.look, Look::Todo(..))).map(|l| l.text.as_str()).collect();
-        let head = v.iter().position(|l| l.look == Look::Section).unwrap();
+        let head = v.iter().position(|l| l.look == Look::Section(true)).unwrap();
         assert!(matches!(v[head + 1].look, Look::Todo(..)) && v[head].act == Do::Add, "adding comes first");
         assert_eq!(todos, ["Send the invoice", "Water the plants", "Done"]);
         assert!(v.iter().filter(|l| matches!(l.look, Look::Event(_))).count() <= EVENTS);
+        let first = v.iter().position(|l| matches!(l.look, Look::Event(_))).unwrap();
+        assert_eq!(v[first - 1].look, Look::Section(false), "it says what they are");
+        assert!(v.iter().any(|l| matches!(&l.look, Look::Sky(_, t) if t.ends_with('°')) && l.act == Do::Weather));
         let clock = &v[0].text;
         assert_eq!(clock.matches(':').count(), 1, "no seconds: {clock}");
         let mut none = st.cfg.clone();
-        (none.desk.clock, none.desk.date, none.desk.year, none.desk.agenda, none.desk.todo) = (false, false, false, false, false);
+        (none.desk.clock, none.desk.date, none.desk.year) = (false, false, false);
+        (none.desk.weather, none.desk.agenda, none.desk.todo) = (false, false, false);
         let was = std::mem::replace(&mut st.cfg, none);
         assert!(lines(&st).is_empty());
         st.cfg = was;

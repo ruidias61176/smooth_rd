@@ -745,3 +745,6 @@ The chosen window in the middle, the others turned aside = Wybrane okno w środk
 Style of Alt+Tab = Styl Alt+Tab
 Reflections = Odbicia
 The windows shine in the floor = Okna odbijają się w podłodze
+high {} · low {} = maks. {} · min. {}
+Agenda = Terminarz
+Needs a town, under Weather and accounts = Wymaga miejscowości w sekcji Pogoda i konta
