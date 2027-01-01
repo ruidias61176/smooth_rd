@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.6.6
+
+### Melhorado
+
+- No explorador, a coluna que mostra o ficheiro é mais larga e **ajustável**: arrasta a margem esquerda dela. A largura fica guardada, e um duplo clique repõe a habitual. As etiquetas dos dados já não aparecem cortadas.
+- No tabuleiro da ilha do topo, os nomes dos ficheiros aparecem em duas linhas.
+
 ## 0.6.5
 
 ### Novo

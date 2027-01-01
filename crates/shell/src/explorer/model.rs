@@ -133,6 +133,8 @@ pub enum Hit {
     Open,
     Pin,
     Properties,
+    /// The edge of the column that shows a file.
+    Edge,
     Stop,
     Undo,
     /// The name being changed.
@@ -198,6 +200,8 @@ pub struct Model {
     pub hover: Option<Hit>,
     pub press: Option<Press>,
     pub spots: Vec<Spot>,
+    /// How wide the column for a file is now.
+    pub preview: std::cell::Cell<f32>,
     pub mouse: Option<(f32, f32)>,
     /// Where dragged things would go.
     pub drop: Option<String>,
@@ -265,6 +269,7 @@ impl Model {
             hover: None,
             press: None,
             spots: vec![],
+            preview: std::cell::Cell::new(0.0),
             mouse: None,
             drop: None,
             busy: None,
@@ -842,6 +847,13 @@ impl Model {
         }
         let Some((x, y)) = at else { return };
         let Some(p) = &self.press else { return };
+        if p.hit == Hit::Edge {
+            if let Some(s) = self.spots.iter().find(|s| s.hit == Hit::Edge) {
+                self.kept.preview = (s.r.cx() + self.preview.get() - x).max(1.0);
+            }
+            self.dirty = true;
+            return;
+        }
         if (x - p.at.0).abs().max((y - p.at.1).abs()) < 6.0 {
             return;
         }
@@ -940,6 +952,8 @@ impl Model {
                 }
             }
             Hit::Tab(i) => self.turn_to(*i),
+            // Back to how it was.
+            Hit::Edge if double => self.kept.preview = 0.0,
             _ => {}
         }
         self.press = Some(Press { hit, at: (x, y), alone });

@@ -186,6 +186,22 @@ fn what_is_kept() {
     assert_eq!((k.tabs, k.colours.get(r"c:\two")), (vec![b.dir.clone()], Some(&3)));
 }
 
+#[test]
+fn the_column_for_a_file_can_be_made_wider() {
+    let mut b = Bench::new("edge");
+    let right = 1000.0;
+    b.m.preview.set(300.0);
+    b.m.spots = vec![super::model::Spot { r: smooth_core::rect(right - 300.0 - 5.0, 0.0, 10.0, 500.0), hit: super::model::Hit::Edge }];
+    b.m.press(700.0, 50.0, false);
+    b.m.move_to(Some((600.0, 90.0)));
+    assert_eq!(b.m.kept.preview, 400.0);
+    b.m.release(600.0, 90.0);
+    b.m.move_to(Some((500.0, 90.0)));
+    assert_eq!(b.m.keep().preview, 400.0, "nobody holds it any more");
+    b.m.press(700.0, 50.0, true);
+    assert_eq!(b.m.kept.preview, 0.0);
+}
+
 /// On Windows itself this goes through its own copying, with everything it asks and offers.
 #[test]
 fn work_and_undo() {

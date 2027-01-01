@@ -149,7 +149,18 @@ impl App {
             return;
         }
         match e {
-            In::Move(x, y) => m.move_to(Some(at(x, y))),
+            In::Move(x, y) => {
+                m.move_to(Some(at(x, y)));
+                // Windows has just put the arrow there again.
+                let edge = m.press.as_ref().map_or(m.hover == Some(model::Hit::Edge), |p| p.hit == model::Hit::Edge);
+                if edge {
+                    unsafe {
+                        if let Ok(c) = LoadCursorW(None, IDC_SIZEWE) {
+                            SetCursor(Some(c));
+                        }
+                    }
+                }
+            }
             In::Leave => m.move_to(None),
             In::Press(x, y, twice) => {
                 let (x, y) = at(x, y);

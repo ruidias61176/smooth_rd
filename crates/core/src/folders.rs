@@ -390,6 +390,31 @@ pub struct Kept {
     /// Left, top, width and height in pixels, and whether it filled the screen.
     pub place: Option<[i32; 4]>,
     pub full: bool,
+    /// How wide the column is that shows a file; 0 until somebody has moved its edge.
+    pub preview: f32,
+}
+
+/// The width of that column where there is room for `all`. The lists keep enough to be read.
+pub fn preview_width(wanted: f32, all: f32) -> f32 {
+    let w = if wanted.is_finite() && wanted > 0.0 { wanted } else { 300.0 };
+    w.clamp(240.0, (all - 360.0).clamp(240.0, 720.0))
+}
+/// A name on two lines: what fits on the first, by preference up to a gap, and of the rest the beginning and the ending.
+pub fn two_lines(name: &str, fits: impl Fn(&str) -> bool) -> (String, String) {
+    if fits(name) {
+        return (name.into(), String::new());
+    }
+    let c: Vec<char> = name.chars().collect();
+    let text = |v: &[char]| v.iter().collect::<String>();
+    let n = (1..c.len()).rev().find(|n| fits(&text(&c[..*n]))).unwrap_or(1);
+    let gap = (n / 2..n).rev().find(|i| matches!(c[*i], ' ' | '_' | '-' | '.')).map_or(n, |i| i + 1);
+    let rest = &c[gap..];
+    if fits(&text(rest)) {
+        return (text(&c[..gap]).trim_end().into(), text(rest));
+    }
+    let tail = &rest[rest.len().saturating_sub(7)..];
+    let short = (0..rest.len() - tail.len()).rev().map(|h| format!("{}…{}", text(&rest[..h]), text(tail))).find(|s| fits(s));
+    (text(&c[..gap]).trim_end().into(), short.unwrap_or_else(|| format!("…{}", text(tail))))
 }
 
 /// Something that was done, and can be put back.
@@ -417,6 +442,21 @@ mod tests {
     }
     fn names(v: &[Entry]) -> String {
         v.iter().map(|e| e.name.as_str()).collect::<Vec<_>>().join(" ")
+    }
+    #[test]
+    fn long_names_on_two_lines() {
+        let two = |n: &str| two_lines(n, |t| t.chars().count() <= 12);
+        assert_eq!(two("org.xlsx"), ("org.xlsx".into(), String::new()));
+        assert_eq!(two("Lista de Tarefas.xlsx"), ("Lista de".into(), "Tarefas.xlsx".into()));
+        assert_eq!(two("Cronograma_Lisboa_2030_final.xlsx"), ("Cronograma_".into(), "Lisb…al.xlsx".into()));
+        assert_eq!(two("abcdefghijklmnop"), ("abcdefghijkl".into(), "mnop".into()));
+    }
+    #[test]
+    fn the_column_for_a_file_leaves_room_for_the_lists() {
+        assert_eq!(
+            [(0.0, 1200.0), (500.0, 1200.0), (5000.0, 1200.0), (500.0, 620.0), (10.0, 1200.0), (f32::NAN, 1200.0)].map(|(w, a)| preview_width(w, a)),
+            [300.0, 500.0, 720.0, 260.0, 240.0, 300.0]
+        );
     }
     #[test]
     fn paths() {

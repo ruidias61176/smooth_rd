@@ -1,5 +1,5 @@
 //! The island at the top of the screen: what is playing, what just came in, and files put down there for a while.
-use super::bar::{music_color, short};
+use super::bar::music_color;
 use super::home::media;
 use crate::state::*;
 use crate::ui::*;
@@ -11,7 +11,7 @@ const PAD: f32 = 12.0;
 const W: f32 = 404.0;
 const PLAYER: f32 = 116.0;
 /// A file in the tray, and how many there are in a row and shown at all.
-const TILE: (f32, f32) = (76.0, 78.0);
+const TILE: (f32, f32) = (76.0, 92.0);
 const ROW: usize = 5;
 const MOST: usize = 10;
 const HEAD: f32 = 32.0;
@@ -124,7 +124,10 @@ fn tray(ui: &mut Ui, mut a: Rect) {
         s.take = Some(Top::take(i));
         s.tip = Some(name.into());
         ui.picture(&IconRef::File(f.clone()), rect(r.cx() - 18.0, r.y + 9.0, 36.0, 36.0));
-        ui.p.text(&short(name, 11), rect(r.x + 3.0, r.y + 50.0, r.w - 6.0, 18.0), Ui::style(11.0, 400, c.text, Align::Center));
+        let (one, two) = smooth_core::folders::two_lines(name, |t| ui.p.measure(t, 11.0, 400) <= r.w - 6.0);
+        for (i, t) in [one, two].iter().enumerate() {
+            ui.p.text(t, rect(r.x, r.y + 50.0 + i as f32 * 15.0, r.w, 16.0), Ui::style(11.0, 400, c.text, Align::Center));
+        }
         ui.icon_small(rect(r.right() - 20.0, r.y + 4.0, 16.0, 16.0), g::CLOSE, tr("Take off the tray"), Act::TopRemove(f.clone()));
     }
 }

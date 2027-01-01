@@ -191,6 +191,7 @@ pub fn paint(p: &mut Painter, m: &Model) -> Vec<Spot> {
     sides(&mut v, side);
     a.cut_left(10.0);
     let t = m.t();
+    let mut edge = None;
     match t.mode {
         Mode::Two => {
             for (i, r) in a.columns(2, 10.0).into_iter().enumerate() {
@@ -199,9 +200,11 @@ pub fn paint(p: &mut Painter, m: &Model) -> Vec<Spot> {
         }
         mode => {
             if a.w > 620.0 {
-                let r = a.cut_right(268.0);
+                let wide = f::preview_width(m.kept.preview, a.w);
+                m.preview.set(wide);
+                let r = a.cut_right(wide);
                 preview(&mut v, r);
-                a.cut_right(10.0);
+                edge = Some(a.cut_right(10.0));
             }
             v.p.fill(a, 14.0, c.card.alpha(c.card.a * 0.6));
             let at = t.place().at.clone();
@@ -213,6 +216,13 @@ pub fn paint(p: &mut Painter, m: &Model) -> Vec<Spot> {
                 columns(&mut v, a);
             }
         }
+    }
+    if let Some(r) = edge {
+        // Last, so that it lies over what is beside it.
+        if v.hot(&Hit::Edge) || m.press.as_ref().is_some_and(|p| p.hit == Hit::Edge) {
+            v.p.fill(r.center(3.0, r.h - 28.0), 1.5, c.accent);
+        }
+        v.spot(r, Hit::Edge);
     }
     v.spots
 }
@@ -785,14 +795,17 @@ fn preview(v: &mut V, r: Rect) {
         lines.push((tr("Where"), tr("Only in the cloud").into()));
     }
     let more = if m.facts.0 == key { &m.facts.1[..] } else { &[] };
+    let all = || lines.iter().map(|(k, x)| (*k, x)).chain(more.iter().map(|(k, x)| (k.as_str(), x)));
+    // As wide as the longest of them needs, if that leaves enough for what they say.
+    let left = all().map(|(k, _)| v.p.measure(k, 12.5, 400)).fold(70.0, f32::max).min(a.w * 0.5).ceil();
     // The last ones are left out where there is no room: all of them are under the button.
-    for (k, x) in lines.iter().map(|(k, x)| (*k, x)).chain(more.iter().map(|(k, x)| (k.as_str(), x))) {
+    for (k, x) in all() {
         if a.h < 22.0 {
             break;
         }
         let r = a.cut_top(22.0);
-        v.text(k, rect(r.x, r.y, 92.0, r.h), 12.5, 400, c.dim);
-        v.text(x, rect(r.x + 98.0, r.y, r.w - 98.0, r.h), 12.5, 400, c.text);
+        v.text(k, rect(r.x, r.y, left + 1.0, r.h), 12.5, 400, c.dim);
+        v.text(x, rect(r.x + left + 10.0, r.y, r.w - left - 10.0, r.h), 12.5, 400, c.text);
     }
     let mut k = keys;
     v.button(k.cut_top(42.0), tr("Open"), true, Hit::Open);
