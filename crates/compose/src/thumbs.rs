@@ -8,11 +8,11 @@ use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows_numerics::Matrix3x2;
 
-type Shared = unsafe extern "system" fn(HWND, HWND, u32, *const DWM_THUMBNAIL_PROPERTIES, *mut c_void, *mut *mut c_void, *mut isize) -> HRESULT;
+pub(crate) type Shared = unsafe extern "system" fn(HWND, HWND, u32, *const DWM_THUMBNAIL_PROPERTIES, *mut c_void, *mut *mut c_void, *mut isize) -> HRESULT;
 
 /// Not in the documentation, but what the system's own window switcher is made of. Without it
 /// the pictures still work, only their corners are square.
-fn shared() -> Option<Shared> {
+pub(crate) fn shared() -> Option<Shared> {
     unsafe {
         let f = GetProcAddress(GetModuleHandleW(w!("dwmapi.dll")).ok()?, PCSTR(147 as _))?;
         Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, Shared>(f))

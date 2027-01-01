@@ -190,7 +190,7 @@ impl Bitmap {
 }
 
 pub struct Painter<'a> {
-    dc: &'a ID2D1DeviceContext,
+    pub(crate) dc: &'a ID2D1DeviceContext,
     gfx: &'a Studio,
     base: Matrix3x2,
     pub scale: f32,
@@ -220,6 +220,10 @@ impl<'a> Painter<'a> {
     }
     pub fn shared(&self) -> &'a Shared {
         &self.gfx.shared
+    }
+    /// Another surface of the same device.
+    pub(crate) fn like<'b>(&'b self, dc: &'b ID2D1DeviceContext, size: (f32, f32)) -> Painter<'b> {
+        Painter::new(dc, self.gfx, Matrix3x2 { M11: 1.0, M12: 0.0, M21: 0.0, M22: 1.0, M31: 0.0, M32: 0.0 }, 1.0, size)
     }
     pub fn area(&self) -> Rect {
         rect(0.0, 0.0, self.size.0, self.size.1)
@@ -408,7 +412,7 @@ impl<'a> Painter<'a> {
             self.dc.DrawText(glyph.encode_utf16(&mut buf), &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
         }
     }
-    fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {
+    pub(crate) fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {
         let gen = self.gfx.generation();
         if let Some((g, x)) = b.gpu.borrow().as_ref() {
             if *g == gen {

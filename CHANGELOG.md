@@ -5,10 +5,24 @@ those who use Smooth: what they will notice, in plain words.
 
 ## 0.6.6
 
+### Novo
+
+- **Alt+Tab em Flip 3D e Cover Flow**: uma pilha de janelas em profundidade, ou a escolhida ao meio e as outras viradas de lado. Definições → Atalhos → Estilo do Alt+Tab. A grelha continua a ser a habitual.
+- **Ilhas unidas**: junta duas ou mais ilhas num só fundo e poupa espaço. Definições → Barra → Ilhas unidas. Em ecrãs pequenos, quando falta espaço, unem-se sozinhas em vez de desaparecerem.
+- **Mais sobre a música**, na ilha do topo: um clique na capa ou no título mostra o álbum, a faixa, o género, o formato e o ficheiro, com botões para abrir o leitor e a pasta.
+
+### Corrigido
+
+- A **capa do álbum** do AIMP passa a aparecer: o Smooth volta a pedi-la quando ainda não está pronta e, se não vier, vai buscá-la ao ficheiro ou à pasta.
+- O relógio do Ambiente de Trabalho já pode ser arrastado para **qualquer ecrã**.
+
 ### Melhorado
 
 - No explorador, a coluna que mostra o ficheiro é mais larga e **ajustável**: arrasta a margem esquerda dela. A largura fica guardada, e um duplo clique repõe a habitual. As etiquetas dos dados já não aparecem cortadas.
 - No tabuleiro da ilha do topo, os nomes dos ficheiros aparecem em duas linhas.
+- O anel das transferências tem a cor de destaque do Smooth, com brilho.
+
+O Flip 3D e o Cover Flow vêm do “Windows All-in-One Utility”, de rafatahmed210907 (GPL-3.0), baseado no Smooth.
 
 ## 0.6.5
 

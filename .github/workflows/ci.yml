@@ -38,6 +38,16 @@ jobs:
           $bad = ($out | Out-String -Stream | Select-String -Pattern 'panicked at|FAILED|^error' -Context 0, 3 | ForEach-Object { $_.ToString() }) -join ' | '
           if ($code -ne 0) { Write-Output "::error::$($bad.Substring(0, [Math]::Min(3000, $bad.Length)) -replace "`r?`n", ' | ')" }
           exit $code
+      # On a desktop that is never shown. What a machine without a graphics card says about it is no reason to stop.
+      - name: The switcher in space
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $out = cargo test --locked -p smooth-shell -- --ignored --nocapture the_compositor_plays_along 2>&1 | ForEach-Object { "$_" }
+          $code = $LASTEXITCODE
+          $said = ($out | Select-String -Pattern 'panicked at|test result|opening |memory ' -Context 0, 3 | ForEach-Object { $_.ToString() }) -join ' | '
+          Write-Output "::notice::switcher in space: $($said.Substring(0, [Math]::Min(2000, $said.Length)) -replace "`r?`n", ' | ')"
+          exit $code
 
   release:
     runs-on: windows-latest
@@ -56,7 +66,7 @@ jobs:
         run: |
           $env:SMOOTH_HOME = "$env:RUNNER_TEMP\smooth"
           New-Item -ItemType Directory $env:SMOOTH_HOME | Out-Null
-          "[general]`nwelcomed = true`nlanguage = `"pt`"`n[desk]`non = true`nground = `"shade`"" | Set-Content "$env:SMOOTH_HOME\config.toml"
+          "[general]`nwelcomed = true`nlanguage = `"pt`"`n[desk]`non = true`nground = `"shade`"`n[bar]`njoined = [`"status`", `"pill`", `"apps`"]" | Set-Content "$env:SMOOTH_HOME\config.toml"
           Start-Process target\release\smooth.exe -ArgumentList '--try'
           Start-Sleep 12
           Start-Process target\release\smooth.exe -ArgumentList '--files', 'C:\Windows'

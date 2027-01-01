@@ -10,6 +10,7 @@ use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::WinRT::Composition::*;
@@ -30,7 +31,10 @@ pub struct Gfx {
     pub compositor: Compositor,
     surfaces: CompositionGraphicsDevice,
     studio: Studio,
+    /// See `space`.
+    space: RefCell<Option<Space>>,
 }
+type Space = (u64, IDCompositionDesktopDevice, IDCompositionSurfaceFactory);
 impl std::ops::Deref for Gfx {
     type Target = Studio;
     fn deref(&self) -> &Studio {
@@ -56,13 +60,37 @@ fn d3d_device() -> Result<ID3D11Device> {
 }
 
 impl Gfx {
+    /// DirectComposition for `stage`, with surfaces from the same painter. Made when it is needed first and then
+    /// kept: with each one Windows sets half a megabyte aside for surfaces, and does not give it back with the device.
+    pub(crate) fn space(&self) -> Result<(IDCompositionDesktopDevice, IDCompositionSurfaceFactory)> {
+        let now = self.generation();
+        if let Some((of, dev, paint)) = self.space.borrow().as_ref() {
+            if *of == now && unsafe { dev.cast::<IDCompositionDevice>()?.CheckDeviceState() }.is_ok_and(|ok| ok.as_bool()) {
+                return Ok((dev.clone(), paint.clone()));
+            }
+        }
+        unsafe {
+            let dev: IDCompositionDesktopDevice = DCompositionCreateDevice2(None)?;
+            let paint = dev.CreateSurfaceFactory(&*self.device.borrow())?;
+            *self.space.borrow_mut() = Some((now, dev.clone(), paint.clone()));
+            Ok((dev, paint))
+        }
+    }
+    /// the next stage gets a new device, as something is wrong with this one.
+    pub fn renew_space(&self) {
+        *self.space.borrow_mut() = None;
+    }
+    /// the graphics device was taken away, and `recover` has to make a new one.
+    pub fn lost(&self) -> bool {
+        unsafe { self.d3d.borrow().GetDeviceRemovedReason() }.is_err()
+    }
     /// The calling thread needs a dispatcher queue.
     pub fn new() -> Result<Rc<Gfx>> {
         unsafe {
             let compositor = Compositor::new()?;
             let studio = Studio::new()?;
             let surfaces = compositor.cast::<ICompositorInterop>()?.CreateGraphicsDevice(&*studio.device.borrow())?;
-            Ok(Rc::new(Gfx { compositor, surfaces, studio }))
+            Ok(Rc::new(Gfx { compositor, surfaces, studio, space: RefCell::new(None) }))
         }
     }
     /// Only what is needed to measure text.

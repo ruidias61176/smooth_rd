@@ -483,6 +483,17 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Taken over from Windows"));
             l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
+            if cfg.general.alt_tab {
+                let hint = match cfg.switcher.style {
+                    SwitchStyle::Grid => tr("All windows side by side"),
+                    SwitchStyle::Flip => tr("A stack of windows in space; the chosen one is in front"),
+                    SwitchStyle::Cover => tr("The chosen window in the middle, the others turned aside"),
+                };
+                l.pick(tr("Style of Alt+Tab"), hint, picks!(cfg.switcher.style, switcher.style; tr("Grid") => SwitchStyle::Grid, "Flip 3D" => SwitchStyle::Flip, "Cover Flow" => SwitchStyle::Cover));
+                if cfg.switcher.style == SwitchStyle::Cover {
+                    l.toggle(tr("Reflections"), tr("The windows shine in the floor"), cfg.switcher.reflections, |c| c.switcher.reflections ^= true);
+                }
+            }
             l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
             l.toggle(
                 "Win+V",

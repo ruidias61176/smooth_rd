@@ -1,5 +1,6 @@
 //! One screen: its two windows, the islands and whatever is open above them.
 use crate::clips::Flight;
+use crate::hall::{Hall, StandIn};
 use crate::layout;
 use crate::state::*;
 use crate::surface::{px, Cx, Place, Surface};
@@ -160,6 +161,9 @@ pub struct Overlay {
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
     strip: Option<Strip>,
+    /// Alt+Tab in space, and whether the flat one stands in for it.
+    pub hall: Option<Hall>,
+    flat: StandIn,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -239,6 +243,8 @@ impl Overlay {
             thumbs: Thumbs::new(show),
             thumbs_at: None,
             strip: None,
+            hall: None,
+            flat: StandIn::default(),
             bar: vec![],
             carriers: vec![],
             hulls: vec![],
@@ -302,6 +308,8 @@ impl Overlay {
             h.glass.style(&self.style, &st.pal)?;
         }
         self.target = None;
+        // Its device may be gone. If it is still wanted, it is there again at once.
+        self.hall = None;
         Ok(())
     }
 
@@ -426,8 +434,20 @@ impl Overlay {
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: [&self.lens, &self.files] };
 
+        // Alt+Tab in space has a window of its own instead of a sheet.
+        let open = panel.as_ref().is_some_and(|p| p.what == What::Switcher);
+        let switching = self.flat.wants_hall(open);
+        let staged = match Hall::sync(&mut self.hall, &self.gfx, st, motion, (&self.m, self.scale), st.wallpaper.as_deref(), switching) {
+            Ok(there) => there,
+            // Nothing can be painted now. The app sees to that and comes back here at once.
+            Err(e) if self.gfx.lost() => return Err(e),
+            Err(_) => {
+                self.flat.needed();
+                false
+            }
+        };
         // What floats: at most one popover, one sheet, one menu, one tooltip.
-        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
+        let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet && !(staged && p.what == What::Switcher));
         let over = |x: f32, y: f32| st.cfg.bar.magnify && places.iter().any(|i| i.0.holds_buttons() && i.1.contains(x, y));
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
@@ -692,10 +712,18 @@ impl Overlay {
                 v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, ((h.rect.h / 2.0).min(24.0) * k) as i32));
             }
         }
+        if self.staged() {
+            v = vec![(0, 0, self.m.w, self.m.h, 0)];
+        }
         if v != self.region {
             win::region(self.input, &v);
             self.region = v;
         }
+    }
+
+    /// All of the screen belongs to the switcher now.
+    pub fn staged(&self) -> bool {
+        self.hall.as_ref().is_some_and(|h| !h.leaving())
     }
 
     /// The part between the middle of an island and the edge of the screen. It belongs to the island
@@ -1024,6 +1052,12 @@ impl Overlay {
             }
         }
         soon(self.hide_at);
+        if let Some(h) = &mut self.hall {
+            match h.tick(now) {
+                Some(t) => soon(t),
+                None => self.hall = None,
+            }
+        }
         next
     }
     pub fn raise(&self) {
@@ -1032,6 +1066,9 @@ impl Overlay {
             win::raise(self.input);
         } else if !self.kept_off {
             win::raise(self.input);
+        }
+        if let Some(h) = &self.hall {
+            win::raise(h.win);
         }
     }
 }

@@ -51,6 +51,10 @@ impl Spring {
 
     /// Time until the envelope is within `eps` of the travelled distance.
     pub fn settle(&self, eps: f32) -> f32 {
+        if (self.zeta - 1.0).abs() < 1e-3 {
+            // this one falls off as (1 + x)·e^-x, noticeably later than the others.
+            return (0..8).fold(8.0f32, |x, _| ((1.0 + x) / eps).ln()) / self.omega;
+        }
         let decay = if self.zeta <= 1.0 { self.zeta * self.omega } else { self.omega * (self.zeta - (self.zeta * self.zeta - 1.0).sqrt()) };
         -eps.ln() / decay
     }
@@ -98,6 +102,21 @@ impl Animated {
     }
     pub fn settled(&self, now: Instant) -> bool {
         self.instant || now.saturating_duration_since(self.start).as_secs_f32() > self.spring.settle(0.0005)
+    }
+    /// How long until it is within `eps` of its target and stays there.
+    pub fn left(&self, now: Instant, eps: f32) -> Duration {
+        if self.settled(now) {
+            return Duration::ZERO;
+        }
+        let gone = now.saturating_duration_since(self.start).as_secs_f32();
+        const STEP: f32 = 0.004;
+        let steps = ((self.spring.settle(0.0005) - gone) / STEP).max(0.0) as u32;
+        let far = |i: &u32| (self.spring.sample(self.from, self.velocity, self.target, gone + *i as f32 * STEP).0 - self.target).abs() > eps;
+        (0..=steps).rev().find(far).map_or(Duration::ZERO, |i| Duration::from_secs_f32((i + 1) as f32 * STEP))
+    }
+    /// when that is, if it has to move at all.
+    pub fn rests_at(&self) -> Option<Instant> {
+        (!self.instant).then(|| self.start + Duration::from_secs_f32(self.spring.settle(0.0005)))
     }
     pub fn set(&mut self, value: f32) {
         *self = Self { target: value, from: value, velocity: 0.0, instant: true, ..*self };
@@ -181,6 +200,25 @@ impl Motion {
     pub fn popover(&self) -> Duration {
         self.time(140.0)
     }
+    /// all windows on their way to their places in the switcher.
+    pub fn assemble(&self) -> Option<Spring> {
+        self.spring(15.5, 0.82)
+    }
+    /// the whole arrangement one place on.
+    pub fn shift(&self) -> Option<Spring> {
+        self.spring(20.0, 0.86)
+    }
+    /// back to where a window really is. Never past it, as the real one is waiting there.
+    pub fn land(&self) -> Option<Spring> {
+        self.spring(27.0, 1.0)
+    }
+    /// a panel flies into what it came from, like a window of Windows into its button, and out of it.
+    pub fn closing(&self) -> Duration {
+        self.time(240.0)
+    }
+    pub fn opening(&self) -> Duration {
+        self.time(300.0)
+    }
     /// Coming over the edge of the screen. `near` is 1 at the pointer and falls to 0 far from it:
     /// what is close swings the most, so the bar looks fullest where the pointer is.
     pub fn emerge(&self, near: f32) -> Option<Spring> {
@@ -232,6 +270,29 @@ impl Motion {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_calm_spring_has_arrived_when_it_settles() {
+        for eps in [0.01, 0.0005] {
+            let s = Spring::new(15.0, 1.0);
+            assert!((s.sample(1.0, 0.0, 0.0, s.settle(eps)).0 - eps).abs() < eps * 0.05);
+        }
+    }
+    #[test]
+    fn it_is_there_when_it_says_so() {
+        let t0 = Instant::now();
+        for z in [0.5, 0.78, 1.0, 1.6] {
+            let mut a = Animated::new(0.0);
+            assert_eq!(a.left(t0, 1.0), Duration::ZERO);
+            a.go(t0, 300.0, Some(Spring::new(21.0, z)));
+            let there = a.left(t0, 1.0);
+            assert!((a.value(t0 + there - Duration::from_millis(4)) - 300.0).abs() > 1.0, "{z}: not sooner");
+            for ms in (0..1000).step_by(5) {
+                assert!((a.value(t0 + there + Duration::from_millis(ms)) - 300.0).abs() <= 1.0, "{z}: and it stays");
+            }
+            let later = a.left(t0 + there / 2, 1.0);
+            assert!(later.abs_diff(there / 2) <= Duration::from_millis(5), "{z}: {later:?} of {there:?}");
+        }
+    }
     #[test]
     fn arrives_and_overshoots_as_configured() {
         let s = Spring::new(15.0, 0.7);

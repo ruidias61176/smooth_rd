@@ -288,6 +288,24 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         Ok((id(show), id(input)))
     }
 }
+/// a window over all of a screen, for as long as the windows are being switched. Clicks go through it. It is not
+/// shown yet.
+pub fn stage(x: i32, y: i32, w: i32, h: i32) -> Result<isize> {
+    use windows::Win32::Graphics::Dwm::*;
+    unsafe {
+        let hi = GetModuleHandleW(None)?;
+        let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        let h = CreateWindowExW(style, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
+        let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+        // As above: not a program in full screen. And it comes and goes at once, or the windows would be seen twice.
+        let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
+        let on = BOOL(1);
+        for a in [DWMWA_EXCLUDED_FROM_PEEK, DWMWA_TRANSITIONS_FORCEDISABLED] {
+            let _ = DwmSetWindowAttribute(h, a, &on as *const _ as _, 4);
+        }
+        Ok(id(h))
+    }
+}
 /// Let the window take clicks in these rounded boxes (`left, top, right, bottom, radius`) only.
 pub fn region(input: isize, boxes: &[(i32, i32, i32, i32, i32)]) {
     unsafe {

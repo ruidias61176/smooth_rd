@@ -6,6 +6,7 @@ pub mod menu;
 pub mod quick;
 pub mod settings;
 pub mod start;
+pub mod switch3d;
 pub mod switcher;
 pub mod top;
 pub mod update;

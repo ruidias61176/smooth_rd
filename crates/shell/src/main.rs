@@ -7,6 +7,7 @@ mod desk;
 mod drop;
 mod explorer;
 mod guard;
+mod hall;
 mod icons;
 mod input;
 mod install;

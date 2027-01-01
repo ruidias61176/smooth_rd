@@ -22,6 +22,10 @@ choice!(
     AppsOn { Everywhere, MainAndOwn, Own }
 );
 choice!(
+    /// How Alt+Tab shows the windows: side by side, as a stack in space, or as a row turned to the sides.
+    SwitchStyle { Grid, Flip, Cover }
+);
+choice!(
     /// When the bar leaves by itself.
     Hide { Never, Covered, Always }
 );
@@ -177,6 +181,20 @@ pub struct Config {
     pub files: Files,
     pub desk: Desk,
     pub top: TopCfg,
+    pub switcher: Switcher,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Switcher {
+    pub style: SwitchStyle,
+    /// The windows of the row are reflected in the floor.
+    pub reflections: bool,
+}
+impl Default for Switcher {
+    fn default() -> Self {
+        Self { style: SwitchStyle::Grid, reflections: true }
+    }
 }
 
 /// The island at the top of the screen. Only while the bar is at the bottom.
@@ -654,6 +672,7 @@ impl Config {
             ai: section(&t, "ai"),
             files: section(&t, "files"),
             desk: section(&t, "desk"),
+            switcher: section(&t, "switcher"),
         };
         c.repair();
         c

@@ -217,6 +217,44 @@ pub fn let_forward() {
     }
 }
 
+/// Where a window is on the desktop, or will be when it is back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seat {
+    /// What one sees of it, and all of it with the invisible edges that are there to be grabbed.
+    pub seen: Rect,
+    pub whole: Rect,
+    pub maximised: bool,
+    pub minimised: bool,
+    /// The size of a unit on its screen, 1 being 96 dots per inch.
+    pub scale: f32,
+}
+pub fn seat(h: isize) -> Option<Seat> {
+    unsafe {
+        let w = hwnd(h);
+        let screen = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
+        let (mut dx, mut dy) = (96, 96);
+        let _ = GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        let scale = dx as f32 / 96.0;
+        if !IsIconic(w).as_bool() {
+            let (mut r, mut q) = (RECT::default(), RECT::default());
+            GetWindowRect(w, &mut r).ok()?;
+            let seen = if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() { from(q) } else { from(r) };
+            return (seen.w > 0.0 && seen.h > 0.0).then_some(Seat { seen, whole: from(r), maximised: IsZoomed(w).as_bool(), minimised: false, scale });
+        }
+        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        GetWindowPlacement(w, &mut p).ok()?;
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(screen, &mut i).ok().ok()?;
+        let maximised = p.flags.contains(WPF_RESTORETOMAXIMIZED);
+        // This place is counted from the corner of the work area, not of the screen.
+        let r = from(p.rcNormalPosition).offset((i.rcWork.left - i.rcMonitor.left) as f32, (i.rcWork.top - i.rcMonitor.top) as f32);
+        // The edges cannot be asked for while there is no window: 7 at the sides and below is what Windows takes.
+        let e = (7.0 * scale).round();
+        let seen = if maximised { from(i.rcWork) } else { rect(r.x + e, r.y, r.w - 2.0 * e, r.h - e) };
+        (seen.w > 0.0 && seen.h > 0.0).then_some(Seat { seen, whole: if maximised { seen.inset(-(8.0 * scale).round(), -(8.0 * scale).round()) } else { r }, maximised, minimised: true, scale })
+    }
+}
+
 /// Where a window ends up when it is dropped somewhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Landing {
