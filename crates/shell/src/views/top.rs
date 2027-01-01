@@ -22,6 +22,8 @@ const PAPER: f32 = 38.0;
 /// A line about the song, and the buttons below.
 const FACT: f32 = 23.0;
 const KEYS: f32 = 42.0;
+/// The words of the song: the line that is sung, with the ones around it.
+const WORDS: f32 = 84.0;
 
 fn rows(n: usize) -> f32 {
     n.min(MOST).div_ceil(ROW) as f32
@@ -103,6 +105,26 @@ fn more(ui: &mut Ui, mut a: Rect) {
         key(tr("Show in folder"), Act::Reveal(st.track.as_ref().unwrap().about.file.clone()));
     }
 }
+/// The line that is being sung, or nothing while nobody sings.
+fn sung(st: &State) -> Option<&str> {
+    let (l, at) = st.words()?;
+    l.get(at?).map(|l| l.text.as_str()).filter(|t| !t.is_empty())
+}
+fn words(ui: &mut Ui, a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let Some((l, at)) = st.words() else { return };
+    let now = at.map_or(-1, |i| i as isize);
+    for (i, by) in [-1isize, 0, 1].into_iter().enumerate() {
+        let Some(line) = usize::try_from(now + by).ok().and_then(|i| l.get(i)) else { continue };
+        let text = if line.text.is_empty() { "♪" } else { &line.text };
+        let r = rect(a.x + 8.0, a.y + 10.0 + i as f32 * 23.0, a.w - 16.0, 23.0);
+        if by == 0 {
+            ui.center(text, r, 14.5, 600, c.text);
+        } else {
+            ui.center(text, r, 12.5, 400, c.faint);
+        }
+    }
+}
 fn note_body(t: &Toast) -> String {
     let b = t.note.body.replace('\n', " · ");
     if b.is_empty() {
@@ -116,7 +138,8 @@ pub fn size(st: &State, sh: &Shared, f: Face) -> (f32, f32) {
     let wide = |s: &str, size, weight| sh.measure(s, size, weight, None).0;
     match f {
         Face::Song => {
-            let w = st.track.as_ref().map_or(0.0, |t| wide(&t.title, 13.0, 600).max(wide(&t.artist, 11.5, 400)));
+            // With words it stays as wide as the longest line may be, or it would move all the time.
+            let w = if st.words().is_some() { 250.0 } else { st.track.as_ref().map_or(0.0, |t| wide(&t.title, 13.0, 600).max(wide(&t.artist, 11.5, 400))) };
             (8.0 + 30.0 + 10.0 + w.clamp(90.0, 250.0).ceil() + 2.0 + 14.0 + 26.0 + 16.0, 46.0)
         }
         Face::Note => {
@@ -130,6 +153,7 @@ pub fn size(st: &State, sh: &Shared, f: Face) -> (f32, f32) {
             let about = if song && st.cfg.top.more { more_height(st) } else { 0.0 };
             let power = if st.top_batteries() { POWER + if song || files { 8.0 } else { 0.0 } } else { 0.0 };
             let paper = if st.top_note() { PAPER + if song || files || power > 0.0 { 8.0 } else { 0.0 } } else { 0.0 };
+            let about = about + if song && st.words().is_some() { WORDS } else { 0.0 };
             (W, paper + power + about + PAD * 2.0 + if song { PLAYER } else { 0.0 } + if song && files { 8.0 } else { 0.0 } + tray)
         }
     }
@@ -148,11 +172,12 @@ pub fn draw(ui: &mut Ui, f: Face) {
                 None => ui.picture(&IconRef::App(t.app.clone()), pic),
             }
             let r = rect(48.0, 0.0, a.w - 48.0 - 56.0, a.h);
-            if t.artist.is_empty() {
+            let second = sung(st).unwrap_or(&t.artist);
+            if second.is_empty() {
                 ui.text(&t.title, r, 13.0, 600, c.text);
             } else {
                 ui.text(&t.title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
-                ui.text(&t.artist, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
+                ui.text(second, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, if sung(st).is_some() { c.accent } else { c.dim });
             }
             ui.out.wave = Some((rect(a.w - 42.0, 13.0, 26.0, 20.0), music_color(st)));
         }
@@ -177,6 +202,9 @@ pub fn draw(ui: &mut Ui, f: Face) {
             let mut a = a.inset(PAD, PAD);
             if st.top_song() {
                 media(ui, a.cut_top(PLAYER), Some(st.cfg.top.more));
+                if st.words().is_some() {
+                    words(ui, a.cut_top(WORDS));
+                }
                 if st.cfg.top.more {
                     more(ui, a.cut_top(more_height(st)));
                 }

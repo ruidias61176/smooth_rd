@@ -804,3 +804,5 @@ Windows that belong together, with their files and places. Keep them from the is
 Save = Guardar
 Numbers and progress on the icons = Números e progresso nos ícones
 Unread messages, and how far a copy is = Mensagens por ler, e até onde vai uma cópia
+Words of the song = Letra da música
+From a .lrc file beside it, or lrclib.net, which is told title and artist = De um ficheiro .lrc ao lado dela, ou do lrclib.net, que recebe o título e o artista

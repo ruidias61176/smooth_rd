@@ -15,6 +15,7 @@ pub mod i18n;
 pub mod ics;
 pub mod layout;
 pub mod links;
+pub mod lyrics;
 pub mod mark;
 pub mod note;
 pub mod quickadd;

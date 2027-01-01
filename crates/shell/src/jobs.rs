@@ -6,6 +6,7 @@ use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
+use smooth_core::lyrics::{self, Song};
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, Picture, StashKind};
 use smooth_core::usage::{self, Plan};
@@ -24,6 +25,8 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    /// The recordings of a song with its words, by what was asked for. `None`: nobody answered.
+    Songs(String, Option<Vec<Song>>),
     /// The numbers of apps from the Store.
     Numbers(os::badges::Numbers),
     /// The windows for a workspace of this name.
@@ -459,6 +462,24 @@ pub fn weather(link: &Link, t: &Town) {
     );
     let link = link.clone();
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
+}
+/// The words of a song: from a file beside it, or else from lrclib.net.
+pub fn songs(link: &Link, key: String, url: Option<String>, file: String, duration: f64) {
+    let link = link.clone();
+    thread("lyrics", move || {
+        let own = Some(file).filter(|f| f.contains(":\\")).and_then(|f| smooth_core::store::read_plain(&std::path::Path::new(&f).with_extension("lrc")));
+        let lines = own.map(|t| lyrics::parse(&t)).filter(|l| l.len() > 1);
+        let found = match (lines, url) {
+            (Some(l), _) => Some(vec![Song { duration, lines: l.into() }]),
+            (None, None) => Some(vec![]),
+            (None, Some(url)) => match os::web::get(&url) {
+                Ok(j) => Some(lyrics::songs(&j)),
+                Err(e) if os::web::missing(&e) => Some(vec![]),
+                Err(_) => None,
+            },
+        };
+        link.send(Msg::Songs(key, found))
+    });
 }
 pub fn towns(link: &Link, name: &str) {
     let lang = format!("{:?}", smooth_core::i18n::tongue()).to_lowercase();

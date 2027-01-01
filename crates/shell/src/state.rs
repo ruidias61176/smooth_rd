@@ -603,6 +603,8 @@ pub struct State {
     pub badges: HashMap<isize, Rc<Bitmap>>,
     pub progress: HashMap<isize, os::tray::Progress>,
     pub numbers: os::badges::Numbers,
+    /// The words of what is playing; empty when nobody knows them.
+    pub lyrics: Option<std::sync::Arc<[smooth_core::lyrics::Line]>>,
     pub spaces: Vec<smooth_core::spaces::Space>,
     /// The workspace that goes with one more click.
     pub space_sure: Option<u32>,
@@ -710,6 +712,7 @@ impl State {
             badges: Default::default(),
             progress: Default::default(),
             numbers: Default::default(),
+            lyrics: None,
             spaces: vec![],
             space_sure: None,
             claude_ready: false,
@@ -905,6 +908,11 @@ impl State {
     }
     pub fn top_files(&self) -> bool {
         self.top_has(|t| t.files) && !self.high.files.is_empty()
+    }
+    /// The words of the song, when they are wanted and known, and the line that is being sung.
+    pub fn words(&self) -> Option<(&[smooth_core::lyrics::Line], Option<usize>)> {
+        let l = self.lyrics.as_deref().filter(|l| !l.is_empty() && self.cfg.top.lyrics)?;
+        Some((l, smooth_core::lyrics::line_at(l, self.track.as_ref()?.now())))
     }
     pub fn top_note(&self) -> bool {
         self.top_has(|t| t.note) && !self.draft(Field::Note).trim().is_empty()

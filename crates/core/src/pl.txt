@@ -786,3 +786,5 @@ windows = okna
 Save = Zapisz
 Numbers and progress on the icons = Liczby i postęp na ikonach
 Unread messages, and how far a copy is = Nieprzeczytane wiadomości i postęp kopiowania
+Words of the song = Słowa utworu
+From a .lrc file beside it, or lrclib.net, which is told title and artist = Z pliku .lrc obok utworu albo z lrclib.net, które dostaje tytuł i wykonawcę

@@ -12,6 +12,7 @@ those who use Smooth: what they will notice, in plain words.
 - **Nota rápida**: uma folha que se grava sozinha, no widget e na ilha do topo. Na pesquisa, `nota comprar pão` acrescenta uma linha.
 - **Espaços de trabalho**: arruma as janelas, dá-lhes um nome e um clique volta a abri-las e a pô-las no lugar, com os ficheiros, as pastas e as páginas que tinham. Na ilha “Espaços de trabalho” (Definições → Barra) ou na pesquisa.
 - **Números e progresso nos ícones** da barra: mensagens por ler, e uma linha que cresce com uma cópia. Vem do Smooth 0.7, de fursonek.
+- **Letras das músicas** na ilha do topo, linha a linha. Vêm desligadas: Definições → Barra → Letra da música. Usa um ficheiro .lrc ao lado da música ou o lrclib.net, que recebe o título e o artista. Também vem do Smooth 0.7.
 - O relógio do Ambiente de Trabalho mostra a **meteorologia** por baixo da data; um clique abre a previsão. Pode ser desligada nas Definições.
 - Os próximos eventos têm o título **AGENDA**, como as tarefas.
 

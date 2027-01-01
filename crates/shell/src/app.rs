@@ -15,6 +15,7 @@ use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, Motio
 use smooth_core::date::minutes;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::{capital, tr, Tongue};
+use smooth_core::lyrics::{self, Song};
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::remind::Soon;
 use smooth_core::store::{self, KeptTimer};
@@ -37,6 +38,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    /// Time to ask for the words of a song, and for the next line of them.
+    Lyrics,
+    Line,
     /// Windows of a workspace are on their way.
     Arrange,
     Minute,
@@ -224,6 +228,10 @@ pub struct App {
     /// What was said about batteries.
     watch: smooth_core::devices::Watch,
     battery_told: Option<u8>,
+    /// The words of the songs that were asked for; `None` while the answer is on its way.
+    songs: HashMap<String, Option<Vec<Song>>>,
+    /// The song to ask for next.
+    wish: String,
     pub coming: Option<crate::spaces::Coming>,
     pub switch_all: Vec<isize>,
     // What was copied; see `clips`.
@@ -263,6 +271,9 @@ fn edge_of(bgra: &[u8], w: usize, top: bool) -> Color {
 
 /// What begins like this is from us, not from a program.
 pub const OWN: &str = "smooth:";
+fn song_key(t: &os::media::Track) -> String {
+    format!("{}\n{}\n{:.0}", t.title, t.artist, t.duration)
+}
 /// What stands beside a device: how full it is, and what it is.
 fn device_sign(d: &net::Bluetooth) -> String {
     format!("battery:{}:{:?}", d.battery.map_or(String::new(), |b| b.to_string()), d.kind).to_lowercase()
@@ -349,6 +360,8 @@ impl App {
             over: None,
             watch: Default::default(),
             battery_told: None,
+            songs: HashMap::new(),
+            wish: String::new(),
             coming: None,
             switch_all: vec![],
             pasting: None,
@@ -516,6 +529,38 @@ impl App {
     }
 
     /// Start and stop whatever costs something, depending on what is on show.
+    /// The words that go with what is playing, as far as they are known. Who skips through a list wants none of them, so
+    /// nobody is asked before a song has played for a moment.
+    fn lyrics(&mut self) {
+        let song = self.st.track.as_ref().filter(|t| self.st.cfg.top.lyrics && t.duration > 0.0);
+        let found = song.and_then(|t| Some((self.songs.get(&song_key(t))?, t.duration)));
+        let lines = found.and_then(|(all, length)| Some(lyrics::pick(all.as_ref()?, length).map_or_else(|| [].into(), |s| s.lines.clone())));
+        let wish = song.filter(|t| found.is_none() && t.playing && !self.run.hands_off).map(song_key).unwrap_or_default();
+        if wish != self.wish {
+            self.cancel(Tick::Lyrics);
+            if !wish.is_empty() {
+                self.after(Tick::Lyrics, 1200);
+            }
+            self.wish = wish;
+        }
+        if lines != self.st.lyrics {
+            self.st.lyrics = lines;
+            self.dirty |= topic::MEDIA;
+        }
+    }
+    /// Once for each song.
+    fn ask_lyrics(&mut self) {
+        let key = std::mem::take(&mut self.wish);
+        let Some(t) = self.st.track.as_ref().filter(|t| song_key(t) == key) else { return };
+        let (url, file, duration) = (lyrics::address(&t.title, &t.artist, t.duration), t.about.file.clone(), t.duration);
+        if self.songs.len() > 200 {
+            self.songs.clear();
+        }
+        self.songs.insert(key.clone(), None);
+        jobs::songs(&self.link, key, url, file, duration);
+        self.lyrics();
+    }
+
     fn demand(&mut self) {
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -548,6 +593,12 @@ impl App {
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
         } else if home && playing {
             self.after(Tick::Second, 1000);
+        }
+        // The words of a song change line when they are sung.
+        if let Some((at, now)) = self.st.words().filter(|_| playing && self.shown.top.is_some()).and_then(|(l, _)| Some((l, self.st.track.as_ref()?.now()))) {
+            if let Some(next) = at.iter().find(|l| l.at > now) {
+                self.later(Tick::Line, ((next.at - now) * 1000.0) as u64 + 5);
+            }
         }
         // When does what the pill shows run out?
         let now = Instant::now();
@@ -644,6 +695,8 @@ impl App {
                 }
             }
             Tick::Raise => self.raise_more(),
+            Tick::Lyrics => self.ask_lyrics(),
+            Tick::Line => self.dirty |= topic::MEDIA,
             Tick::Arrange => self.arrange(),
             Tick::Join => self.ready_to_join(),
             Tick::Haul => self.haul(),
@@ -982,6 +1035,7 @@ impl App {
                 st.track = t;
                 self.dirty |= topic::MEDIA;
                 self.top_heard(was);
+                self.lyrics();
             }
             Msg::Levels(v) => {
                 st.levels = v;
@@ -1198,6 +1252,19 @@ impl App {
                 self.dirty |= topic::WALL;
             }
             Msg::Space(name, windows) => self.space_kept(name, windows),
+            Msg::Songs(key, found) => {
+                if found.is_some() {
+                    self.songs.insert(key, found);
+                } else {
+                    self.songs.remove(&key);
+                    if self.st.track.as_ref().is_some_and(|t| song_key(t) == key) {
+                        // Not at once, or a server in trouble would hear from us all the time.
+                        self.wish = key;
+                        self.later(Tick::Lyrics, 60_000);
+                    }
+                }
+                self.lyrics();
+            }
             Msg::Numbers(n) => {
                 st.numbers = n;
                 self.dirty |= topic::APPS;
@@ -2403,6 +2470,9 @@ impl App {
         }
         if was.bar.groups != now.bar.groups || was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
+        }
+        if was.top.lyrics != now.top.lyrics {
+            self.lyrics();
         }
         if was.bar.pins != now.bar.pins {
             self.later(Tick::Pins, 500);

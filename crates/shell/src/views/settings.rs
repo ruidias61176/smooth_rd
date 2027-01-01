@@ -376,6 +376,7 @@ fn rows(l: &mut List, p: Page) {
                 if t.music {
                     l.toggle(tr("Stays while it plays"), tr("Otherwise only for a moment when a song begins"), t.stay, |c| c.top.stay ^= true);
                 }
+                l.toggle(tr("Words of the song"), tr("From a .lrc file beside it, or lrclib.net, which is told title and artist"), t.lyrics, |c| c.top.lyrics ^= true);
                 l.toggle(tr("Notifications"), tr("Instead of in the pill"), t.notes, |c| c.top.notes ^= true);
                 l.toggle(tr("Note"), tr("When something is written on it"), t.note, |c| c.top.note ^= true);
                 l.toggle(tr("Batteries"), tr("Of headphones, mouse and keyboard, when it is opened"), t.batteries, |c| c.top.batteries ^= true);

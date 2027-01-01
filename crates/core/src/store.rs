@@ -31,6 +31,12 @@ pub fn read(path: &Path) -> Option<String> {
     None
 }
 
+/// The text of a file that is not ours, as it is.
+pub fn read_plain(path: &Path) -> Option<String> {
+    let b = std::fs::read(path).ok().filter(|b| b.len() < 1 << 20)?;
+    Some(String::from_utf8_lossy(b.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&b)).into_owned())
+}
+
 /// Reads a file, or gives the default. A file that makes no sense is kept as `.bad`.
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     let Some(text) = read(path) else { return T::default() };

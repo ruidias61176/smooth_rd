@@ -226,10 +226,12 @@ pub struct TopCfg {
     pub batteries: bool,
     /// The quick note, when there is something on it.
     pub note: bool,
+    /// The words of the song. Its title and artist go to lrclib.net for that.
+    pub lyrics: bool,
 }
 impl Default for TopCfg {
     fn default() -> Self {
-        Self { on: true, music: true, stay: false, notes: true, files: true, more: false, batteries: true, note: true }
+        Self { on: true, music: true, stay: false, notes: true, files: true, more: false, batteries: true, note: true, lyrics: false }
     }
 }
 
