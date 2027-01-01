@@ -358,6 +358,7 @@ impl App {
         a.refresh_apps();
         jobs::bin(&a.link);
         a.wallpaper();
+        os::wallpaper::watch(a.link.post(Msg::Scenery));
         a.power();
         let now = Instant::now();
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
@@ -1168,6 +1169,7 @@ impl App {
                 }
                 self.dirty |= topic::WALL;
             }
+            Msg::Scenery(()) => self.wallpaper(),
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;

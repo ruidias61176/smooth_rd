@@ -1,9 +1,14 @@
 //! The desktop picture: which it is, what it looks like, and changing it.
 use crate::image::{self, Pixels};
 use crate::util::take;
+use crate::Post;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 use windows::core::*;
-use windows::Win32::Foundation::RECT;
+use windows::Win32::Foundation::{HANDLE, RECT, WAIT_FAILED};
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Registry::*;
+use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects};
 use windows::Win32::UI::Shell::*;
 
 fn desktop() -> Result<IDesktopWallpaper> {
@@ -38,17 +43,70 @@ pub fn current(x: i32, y: i32) -> Picture {
                 return Ok(Picture::File(path));
             }
             // Live wallpapers leave a copy of a frame here, and so does Windows itself.
-            if let Some(a) = std::env::var_os("APPDATA") {
-                let p = std::path::Path::new(&a).join(r"Microsoft\Windows\Themes\TranscodedWallpaper");
-                if !path.is_empty() && p.is_file() {
-                    return Ok(Picture::File(p.to_string_lossy().into_owned()));
-                }
+            if let Some(p) = copy().filter(|p| !path.is_empty() && p.is_file()) {
+                return Ok(Picture::File(p.to_string_lossy().into_owned()));
             }
             let c = d.GetBackgroundColor()?.0;
             Ok(Picture::Colour(c as u8, (c >> 8) as u8, (c >> 16) as u8))
         }
     };
     read().unwrap_or(Picture::Colour(20, 22, 30))
+}
+
+/// Where Windows keeps its own copy of the picture.
+fn copy() -> Option<PathBuf> {
+    Some(Path::new(&std::env::var_os("APPDATA")?).join(r"Microsoft\Windows\Themes\TranscodedWallpaper"))
+}
+
+/// Which pictures there are, and how old: different after any change.
+fn mark() -> Vec<(String, Option<SystemTime>)> {
+    let age = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut v: Vec<String> = vec![];
+    unsafe {
+        if let Ok(d) = desktop() {
+            for i in 0..d.GetMonitorDevicePathCount().unwrap_or(0) {
+                let Ok(m) = d.GetMonitorDevicePathAt(i) else { continue };
+                v.push(d.GetWallpaper(PCWSTR(m.0)).map(take).unwrap_or_default());
+                CoTaskMemFree(Some(m.0 as _));
+            }
+            v.push(d.GetWallpaper(PCWSTR::null()).map(take).unwrap_or_default());
+            v.push(format!("colour {}", d.GetBackgroundColor().map_or(0, |c| c.0)));
+        }
+    }
+    let mut out: Vec<_> = v.into_iter().map(|p| (p.clone(), age(Path::new(&p)))).collect();
+    out.extend(copy().map(|p| (String::new(), age(&p))));
+    out
+}
+/// Says when the desktop has another picture. Not everybody who changes it tells the other programs, and those who do may
+/// tell them before it is there: a slide show, a picture for one screen only, other programs.
+pub fn watch(post: Post<()>) {
+    crate::util::thread("wallpaper watch", move || unsafe {
+        let open = |path: PCWSTR| {
+            let mut k = HKEY::default();
+            RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_NOTIFY | KEY_READ, &mut k).is_ok().then_some(k)
+        };
+        let keys = [open(w!(r"Control Panel\Desktop")), open(w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers"))];
+        let all: Vec<(HKEY, HANDLE)> = keys.into_iter().flatten().filter_map(|k| Some((k, CreateEventW(None, false, false, None).ok()?))).collect();
+        let events: Vec<HANDLE> = all.iter().map(|a| a.1).collect();
+        let mut last = mark();
+        loop {
+            for (k, e) in &all {
+                let _ = RegNotifyChangeKeyValue(*k, false, REG_NOTIFY_CHANGE_LAST_SET, Some(*e), true);
+            }
+            // Now and then also without being told.
+            let time = Duration::from_secs(60);
+            if events.is_empty() || WaitForMultipleObjects(&events, false, time.as_millis() as u32) == WAIT_FAILED {
+                std::thread::sleep(time);
+            }
+            // Until the picture is really there.
+            std::thread::sleep(Duration::from_millis(800));
+            let now = mark();
+            if now != last {
+                last = now;
+                post(());
+            }
+        }
+    });
 }
 
 /// The desktop at `w`×`h`, cropped the way Windows fills the screen.
@@ -58,7 +116,11 @@ pub fn pixels(p: &Picture, w: u32, h: u32) -> Pixels {
         Picture::Colour(r, g, b) => plain(*r, *g, *b),
         Picture::File(f) => match image::load(f, w.max(h) * 2) {
             Ok(i) => crop(&i, w, h),
-            Err(_) => plain(20, 22, 30),
+            // A kind of picture we cannot read. Windows made a copy of it that we can.
+            Err(_) => match copy().and_then(|p| image::load(p.to_str()?, w.max(h) * 2).ok()) {
+                Some(i) => crop(&i, w, h),
+                None => plain(20, 22, 30),
+            },
         },
     }
 }

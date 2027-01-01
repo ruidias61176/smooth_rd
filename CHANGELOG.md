@@ -14,6 +14,7 @@ those who use Smooth: what they will notice, in plain words.
 ### Corrigido
 
 - A **capa do álbum** do AIMP passa a aparecer: o Smooth volta a pedi-la quando ainda não está pronta e, se não vier, vai buscá-la ao ficheiro ou à pasta.
+- A **cor de destaque automática** muda quando mudas o fundo do ecrã, seja qual for a forma de o mudar.
 - O relógio do Ambiente de Trabalho já pode ser arrastado para **qualquer ecrã**.
 
 ### Melhorado
