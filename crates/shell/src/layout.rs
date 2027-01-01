@@ -162,6 +162,8 @@ mod tests {
         let sh = shared();
         let run = |w: f32, files: usize, apart: bool| {
             let (mut ctx, mut st) = screen(w, 900.0);
+            // As one island they have more room.
+            st.cfg.bar.join_tight = false;
             let id = |i: usize| format!(r"C:\Work\{i}.docx");
             st.tasks = (0..files + 5).map(|i| smooth_core::tasks::Task { id: if i < files { id(i) } else { format!("app{i}") }, windows: vec![], pinned: true }).collect();
             st.cfg.bar.files = (0..files).map(id).collect();
